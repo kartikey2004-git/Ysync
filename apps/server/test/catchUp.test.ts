@@ -28,9 +28,6 @@ function createManager(overrides: { sweepIntervalMs?: number; snapshotOpThreshol
   });
 }
 
-// Unit tests for the sync-vs-snapshot catch-up decision — the bigger scenario test is
-// in offlineReconnect.scenario.test.ts, which exercises this through a whole
-// multi-client reconnect flow; here it's tested directly.
 describe("RoomManager.join catch-up decision", () => {
   test("a fresh room with sinceSeq=0 returns an empty sync (nothing to catch up on)", async () => {
     const manager = createManager();
@@ -60,12 +57,12 @@ describe("RoomManager.join catch-up decision", () => {
       originId: { counter: 2, replicaId: "alice" },
       value: "c",
     };
-    await manager.applyClientOp("doc-1", "alice", [opA]); // seq 1
-    await manager.applyClientOp("doc-1", "alice", [opB]); // seq 2
-    await manager.applyClientOp("doc-1", "alice", [opC]); // seq 3
+    await manager.applyClientOp("doc-1", "alice", [opA]);
+    await manager.applyClientOp("doc-1", "alice", [opB]);
+    await manager.applyClientOp("doc-1", "alice", [opC]);
 
     const bob = fakeSocket();
-    const result = await manager.join("doc-1", "bob", bob.socket, 1); // bob last saw up through seq 1
+    const result = await manager.join("doc-1", "bob", bob.socket, 1);
 
     expect(result).toEqual({ kind: "sync", seq: 3, ops: [opB, opC] });
 
@@ -81,7 +78,7 @@ describe("RoomManager.join catch-up decision", () => {
     ]);
 
     const bob = fakeSocket();
-    const result = await manager.join("doc-1", "bob", bob.socket, 1); // bob is already caught up
+    const result = await manager.join("doc-1", "bob", bob.socket, 1);
 
     expect(result).toEqual({ kind: "sync", seq: 1, ops: [] });
 
@@ -95,10 +92,10 @@ describe("RoomManager.join catch-up decision", () => {
     await manager.applyClientOp("doc-1", "alice", [
       { type: "insert", id: { counter: 1, replicaId: "alice" }, originId: null, value: "a" },
     ]);
-    await wait(60); // give the sweep tick time to take a snapshot and advance the coverage floor
+    await wait(60);
 
     const bob = fakeSocket();
-    const result = await manager.join("doc-1", "bob", bob.socket, 0); // bob's sinceSeq predates the snapshot
+    const result = await manager.join("doc-1", "bob", bob.socket, 0);
 
     expect(result.kind).toBe("snapshot");
     if (result.kind === "snapshot") {

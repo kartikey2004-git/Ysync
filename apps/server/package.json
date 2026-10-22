@@ -10,7 +10,10 @@
     "start": "tsx src/index.ts",
     "test": "vitest run",
     "benchmark:storage": "tsx scripts/storageGrowthBenchmark.ts",
-    "benchmark:latency": "tsx scripts/loadTest.ts"
+    "benchmark:latency": "tsx scripts/loadTest.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test:unit": "vitest run --exclude \"test/persistence.postgres.integration.test.ts\" --exclude \"test/redisPubSubBus.integration.test.ts\" --exclude \"test/snapshotDataLoss.integration.test.ts\" --exclude \"test/snapshotRebuildAfterGap.integration.test.ts\" --exclude \"test/persistFailureRetry.integration.test.ts\"",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@ysync/crdt": "workspace:*",

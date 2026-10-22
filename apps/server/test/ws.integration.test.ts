@@ -57,8 +57,6 @@ async function joinAndAwaitCatchUp(socket: WebSocket, docId: string, replicaId: 
   return snapshotPromise;
 }
 
-// Runs the real server over a real WebSocket (loopback, ephemeral port) with
-// in-memory stores plugged in — this tests the whole wire protocol end-to-end without needing Redis or Postgres.
 describe("WS integration (single instance, real sockets)", () => {
   test("join on a brand-new room returns an empty incremental sync (no history to fall back on)", async () => {
     const { url } = await startServer();
@@ -145,8 +143,6 @@ describe("WS integration (single instance, real sockets)", () => {
     const second = await connect(url);
     await joinAndAwaitCatchUp(second, "doc-1", "alice");
 
-    // the first socket's own close event races here — this is exactly the race that
-    // Room.leave's identity check (room.ts) guards against, so the new socket doesn't get evicted
     expect(await firstClosePromise).toBe(4000);
 
     const bob = await connect(url);
@@ -169,10 +165,9 @@ describe("WS integration (single instance, real sockets)", () => {
     const alice = await connect(url);
 
     const closePromise = new Promise<number>((resolve) => alice.once("close", (code) => resolve(code)));
-    // MAX_WS_PAYLOAD_BYTES (1 MiB) se kaafi upar
     alice.send(JSON.stringify({ type: "join", docId: "d".repeat(2_000_000), replicaId: "alice", sinceSeq: 0 }));
 
-    expect(await closePromise).toBe(1009); // "Message Too Big"
+    expect(await closePromise).toBe(1009);
   });
 
   test("a disallowed origin is rejected once allowedOrigins is configured", async () => {

@@ -4,7 +4,6 @@ import dynamic from "next/dynamic";
 import { useDocument } from "@/lib/useDocument";
 import { PresenceList } from "./PresenceList";
 
-// Quill touches `document` at module-evaluation time, which crashes Next.js's SSR pass despite this being a "use client" component — ssr:false keeps it (and quill-delta) out of the server bundle entirely
 const Editor = dynamic(() => import("./Editor").then((mod) => mod.Editor), { ssr: false });
 
 interface DocEditorProps {

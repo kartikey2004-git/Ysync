@@ -1,4 +1,3 @@
-// zod schemas + inferred types for every value that crosses the WS boundary between apps/web and apps/server
 export { opIdSchema, formatMarkSchema, insertOpSchema, deleteOpSchema, formatOpSchema, opSchema } from "./op.js";
 export type { OpIdShape, FormatMarkShape, InsertOpShape, DeleteOpShape, FormatOpShape, OpShape } from "./op.js";
 

@@ -1,10 +1,6 @@
 "use client";
 
-export default function CaseStudiesSection({
-  onCreateNew,
-}: {
-  onCreateNew?: () => void;
-}) {
+export default function CaseStudiesSection() {
   return (
     <section className="relative w-full overflow-hidden bg-[#fafafa] py-16 sm:py-20 lg:py-24">
       <div
@@ -65,7 +61,7 @@ export default function CaseStudiesSection({
             />
           </div>
 
-          <CTABanner onCreateNew={onCreateNew} />
+          <CTABanner />
         </div>
       </div>
     </section>
@@ -755,7 +751,7 @@ function GalileoCard({ className = "" }: { className?: string }) {
   );
 }
 
-function CTABanner({ onCreateNew }: { onCreateNew?: () => void }) {
+function CTABanner() {
   return (
     <div className="relative mt-px overflow-hidden border border-zinc-300 bg-black">
       <div

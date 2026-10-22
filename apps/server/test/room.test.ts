@@ -26,8 +26,6 @@ function fakeSocket(): FakeSocket {
   };
 }
 
-// Room has no external dependencies, it's a plain data structure — so these are pure
-// unit tests, no Redis, no Postgres, no real socket needed, just a fake send() to check who got what.
 describe("Room", () => {
   test("join/leave tracks connected sockets", () => {
     const room = new Room("doc-1");
@@ -96,12 +94,9 @@ describe("Room", () => {
     expect(room.join("alice", second.socket)).toBe(first.socket);
     expect(room.hasSocket("alice")).toBe(true);
 
-    // a leave(replicaId, first.socket) coming from the old (replaced) socket's own close
-    // handler shouldn't evict the new (second) socket — the identity doesn't match
     room.leave("alice", first.socket);
     expect(room.hasSocket("alice")).toBe(true);
 
-    // the actual owner (second) leaving itself should delete it
     room.leave("alice", second.socket);
     expect(room.hasSocket("alice")).toBe(false);
   });
@@ -109,7 +104,7 @@ describe("Room", () => {
   test("broadcast skips sockets that are no longer OPEN", () => {
     const room = new Room("doc-1");
     const alice = fakeSocket();
-    alice.setReadyState(3); // CLOSED — the socket is closed, don't send it a message
+    alice.setReadyState(3);
     room.join("alice", alice.socket);
 
     room.broadcast({ type: "presence-leave", docId: "doc-1", replicaId: "bob" });

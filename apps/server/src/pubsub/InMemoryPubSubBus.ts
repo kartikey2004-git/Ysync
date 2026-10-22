@@ -1,6 +1,5 @@
 import type { PubSubBus } from "./PubSubBus.js";
 
-// A shared "wire" that multiple InMemoryPubSubBus instances can point at, to simulate several server processes talking to one Redis without needing a real Redis. Each InMemoryPubSubBus only calls the handlers registered on it, exactly like separate Redis client connections would behave.
 export class InMemoryBroker {
   private readonly subscribers = new Map<string, Set<(message: string) => void>>();
 
@@ -50,7 +49,6 @@ export class InMemoryPubSubBus implements PubSubBus {
   }
 
   async close(): Promise<void> {
-    // only clear our own handlers — the broker is shared, don't touch other bus instances
     for (const [channel, handler] of this.handlers) {
       this.broker.unsubscribe(channel, handler);
     }

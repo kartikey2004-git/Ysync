@@ -12,8 +12,6 @@ import {
   Zap,
 } from "lucide-react";
 
-// Decorative sync-path lines rendered behind the hero, an abstract stand-in
-// for edits travelling from a replica out to its peers.
 export type Path = { d: string; transform: string };
 
 export const PATHS: Path[] = [

@@ -12,9 +12,8 @@ generated
 !.env.example
 docs/
 
-
-# Ignore Prisma generated client
 packages/database/node_modules/.prisma
 packages/database/prisma/client
 
 docs/changes/*
+questions/*

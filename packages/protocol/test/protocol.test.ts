@@ -19,14 +19,12 @@ import {
 import { parseClientMessage, parseServerMessage } from "../src/parse.js";
 import type { ClientMessage, ServerMessage } from "../src/index.js";
 
-// simulates exactly the JSON round-trip a message takes over the wire
 function overTheWire<T>(value: T): unknown {
   return JSON.parse(JSON.stringify(value));
 }
 
 const opId = { counter: 1, replicaId: "alice" };
 
-// Every client message type should survive a JSON round-trip unchanged.
 describe("client message round-trips", () => {
   const samples: ClientMessage[] = [
     { type: "join", docId: "doc-1", replicaId: "alice", sinceSeq: 0 },
@@ -46,7 +44,7 @@ describe("client message round-trips", () => {
       name: "Alice",
       color: "#ff0000",
     },
-    { type: "presence", docId: "doc-1" }, // every awareness field is optional
+    { type: "presence", docId: "doc-1" },
     { type: "leave", docId: "doc-1" },
   ];
 
@@ -55,8 +53,6 @@ describe("client message round-trips", () => {
     expect(result).toEqual({ success: true, data: message });
   });
 
-  // parseClientMessage discriminates on "type" before delegating to the
-  // per-message schema, so also check the union schema accepts everything directly.
   test("clientMessageSchema accepts the same samples directly", () => {
     for (const message of samples) {
       expect(clientMessageSchema.safeParse(overTheWire(message)).success).toBe(true);
@@ -64,7 +60,6 @@ describe("client message round-trips", () => {
   });
 });
 
-// Same coverage as above, but for the server -> client direction.
 describe("server message round-trips", () => {
   const samples: ServerMessage[] = [
     { type: "snapshot", docId: "doc-1", seq: 5, state: [{ id: opId, originId: null, value: "h", tombstone: false }] },
@@ -82,10 +77,9 @@ describe("server message round-trips", () => {
   });
 });
 
-// Parsers must fail closed on bad shapes rather than throwing or silently coercing.
 describe("rejects malformed input", () => {
   test("missing required field", () => {
-    const result = parseClientMessage({ type: "join", docId: "doc-1" }); // replicaId/sinceSeq are missing
+    const result = parseClientMessage({ type: "join", docId: "doc-1" });
     expect(result.success).toBe(false);
   });
 
@@ -95,15 +89,13 @@ describe("rejects malformed input", () => {
   });
 
   test("op with wrong shape is rejected", () => {
-    expect(opSchema.safeParse({ type: "insert", id: opId }).success).toBe(false); // value is missing
+    expect(opSchema.safeParse({ type: "insert", id: opId }).success).toBe(false);
   });
 
   test("non-object input", () => {
     expect(parseClientMessage("just a string").success).toBe(false);
     expect(parseServerMessage(null).success).toBe(false);
   });
-
-  // unbounded string/array fields let a client send oversized payloads to exhaust server memory; these caps close that hole.
 
   test("docId over the length cap is rejected", () => {
     const result = parseClientMessage({
@@ -145,12 +137,10 @@ describe("rejects malformed input", () => {
     expect(result.success).toBe(false);
   });
 
-  // Each schema must enforce its own required fields, not just accept whatever shape another message type would.
-
   test("individual message schemas reject cross-contaminated fields missing", () => {
     expect(joinMessageSchema.safeParse({ type: "join", docId: "d" }).success).toBe(false);
-    expect(opMessageSchema.safeParse({ type: "op", docId: "d", ops: [] }).success).toBe(false); // ops can't be empty
-    expect(presenceMessageSchema.safeParse({ type: "presence" }).success).toBe(false); // docId is missing
+    expect(opMessageSchema.safeParse({ type: "op", docId: "d", ops: [] }).success).toBe(false);
+    expect(presenceMessageSchema.safeParse({ type: "presence" }).success).toBe(false);
     expect(leaveMessageSchema.safeParse({ type: "leave" }).success).toBe(false);
     expect(snapshotMessageSchema.safeParse({ type: "snapshot", docId: "d", seq: 0 }).success).toBe(false);
     expect(syncMessageSchema.safeParse({ type: "sync", docId: "d" }).success).toBe(false);

@@ -45,11 +45,11 @@ export default function HomePage() {
           <ProcessSection />
         </div>
         <div id="features" className="scroll-mt-16">
-          <CaseStudiesSection onCreateNew={createNew} />
+          <CaseStudiesSection />
         </div>
         <TestimonialBanner />
         <ReplyRateSection />
-        <GroundworkEngineSection onCreateNew={createNew} />
+        <GroundworkEngineSection />
         <div id="faq" className="scroll-mt-16">
           <FAQSection />
         </div>

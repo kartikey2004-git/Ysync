@@ -38,7 +38,7 @@ export default function GroundworkQuote() {
                 <p className="max-w-3xl text-[clamp(1.8rem,3.2vw,3.5rem)] font-medium leading-[1.08] tracking-[-0.045em] text-white">
                   Most collaborative editors either lock the document while
                   someone else edits, or quietly drop your changes when you
-                  reconnect. YSync does neither, it's built on a real CRDT
+                  reconnect. YSync does neither, it&apos;s built on a real CRDT
                   verified against thousands of simulated offline and
                   concurrent edits.
                 </p>

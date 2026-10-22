@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { deltaToEdits } from "./deltaToEdits";
 
-// deltaToEdits has no Quill dependency, so these are plain unit tests against raw delta shapes
 describe("deltaToEdits", () => {
   test("plain insert at the start", () => {
     expect(deltaToEdits({ ops: [{ insert: "abc" }] })).toEqual([

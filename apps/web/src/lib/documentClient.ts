@@ -1,5 +1,5 @@
 import { Rga, opIdKeyOf, opIdToString, type DeltaOp, type Op } from "@ysync/crdt";
-import { parseServerMessage, type ClientMessage } from "@ysync/protocol";
+import { parseServerMessage, type ClientMessage, type OpIdShape } from "@ysync/protocol";
 import type { Edit as LocalEdit } from "./deltaToEdits";
 import {
   addToOutbox,
@@ -34,6 +34,8 @@ export interface DocumentClientSnapshot {
 
 const HEARTBEAT_INTERVAL_MS = 8_000;
 const MAX_RECONNECT_DELAY_MS = 10_000;
+const MAX_PERSIST_ATTEMPTS = 5;
+const PERSIST_RETRY_BASE_MS = 1_000;
 
 const EMPTY_SNAPSHOT: DocumentClientSnapshot = {
   connectionState: "connecting",
@@ -46,15 +48,6 @@ const EMPTY_SNAPSHOT: DocumentClientSnapshot = {
   simulatedOffline: false,
 };
 
-// This class handles everything for one document: the local Rga, the WS connection
-// (join/op/presence/leave, backoff reconnect, presence heartbeat), and IndexedDB
-// persistence. It's framework-agnostic — useDocument wraps it in subscribe/getSnapshot for React.
-//
-// Reconnect model: join sends sinceSeq, and the server replies with either an
-// incremental sync (just the missing ops) or a full snapshot as a fallback. Either way
-// the client reconciles its local state and resends any outbox ops that haven't been
-// acked yet in a fresh op message — whether this is the first connection or a reconnect
-// after a real/simulated drop.
 export class DocumentClient {
   readonly docId: string;
   private readonly wsUrl: string;
@@ -75,13 +68,14 @@ export class DocumentClient {
   private lastCursor: number | null = null;
   private lastSelection: { anchor: number; head: number } | null = null;
   private closedByUser = false;
+  private readonly persistRetries = new Map<number, { attempts: number; timer: ReturnType<typeof setTimeout> | null }>();
   private simulatedOffline = false;
   private cachedSnapshot: DocumentClientSnapshot = EMPTY_SNAPSHOT;
 
   constructor(docId: string, wsUrl: string) {
     this.docId = docId;
     this.wsUrl = wsUrl;
-    this.rga = new Rga(); // temporary — replaced with the real replicaId's Rga once init() resolves
+    this.rga = new Rga();
     void this.init();
   }
 
@@ -100,8 +94,6 @@ export class DocumentClient {
       : new Rga(this.replicaId);
     this.lastAckedSeq = documentRecord?.lastAckedSeq ?? 0;
 
-    // reapply any pending outbox ops to the local Rga — offline edits need to show up
-    // before we even connect
     for (const record of outboxRecords) {
       this.outbox.set(record.opId, record);
       this.rga.apply(record.op);
@@ -112,7 +104,6 @@ export class DocumentClient {
   }
 
   private connect(): void {
-    // don't open a new connection if the user disposed this or offline mode is simulated
     if (this.closedByUser || this.simulatedOffline) return;
     this.connectionState = "connecting";
     this.notify();
@@ -121,7 +112,6 @@ export class DocumentClient {
     this.ws = ws;
 
     ws.addEventListener("open", () => {
-      // connected — reset the backoff counter, so the next disconnect starts again from 500ms
       this.reconnectAttempt = 0;
       this.connectionState = "open";
       this.send({ type: "join", docId: this.docId, replicaId: this.replicaId, sinceSeq: this.lastAckedSeq });
@@ -137,16 +127,12 @@ export class DocumentClient {
       this.connectionState = "closed";
       this.stopHeartbeat();
       this.notify();
-      // don't reconnect if the user closed this themselves or offline mode is on,
-      // otherwise retry automatically after a network drop or similar
       if (!this.closedByUser && !this.simulatedOffline) this.scheduleReconnect();
     });
   }
 
   private scheduleReconnect(): void {
-    // a reconnect timer is already running, don't schedule another one
     if (this.reconnectTimer) return;
-    // exponential backoff: 500ms, 1s, 2s... capped at MAX_RECONNECT_DELAY_MS
     const delay = Math.min(500 * 2 ** this.reconnectAttempt, MAX_RECONNECT_DELAY_MS);
     this.reconnectAttempt += 1;
     this.reconnectTimer = setTimeout(() => {
@@ -186,8 +172,6 @@ export class DocumentClient {
 
     switch (message.type) {
       case "snapshot": {
-        // rebuild from scratch — our own outbox ops aren't in the server's state (that's
-        // exactly why they're still sitting in the outbox), so reintegrate them on top before flushing
         this.rga = message.state.length > 0 ? Rga.fromSnapshot(message.state, this.replicaId) : new Rga(this.replicaId);
         for (const record of this.outbox.values()) {
           this.rga.apply(record.op);
@@ -199,9 +183,6 @@ export class DocumentClient {
         break;
       }
       case "sync": {
-        // incremental catch-up — our own outbox ops are already in the local rga (they
-        // were applied optimistically when created), just integrate whatever was missed,
-        // and flush the outbox — the server may not have received an earlier op (dropped before the ack)
         this.rga.applyAll(message.ops);
         this.lastAckedSeq = message.seq;
         void this.persistDocumentState();
@@ -215,13 +196,13 @@ export class DocumentClient {
         break;
       }
       case "ack": {
-        // the server durably saved it, no need to keep it in the outbox anymore
         for (const opId of message.opIds) {
           const key = opIdToString(opId);
           this.outbox.delete(key);
           void removeFromOutbox(this.docId, key);
         }
         this.lastAckedSeq = message.seq;
+        this.forgetRetryIfNoOpsLeft(message.seq);
         void this.persistDocumentState();
         this.notify();
         break;
@@ -244,6 +225,10 @@ export class DocumentClient {
       }
       case "error": {
         this.lastError = message.message;
+        if (message.seq !== undefined && message.opIds) {
+          if (message.code === "PERSIST_FAILED") this.onPersistFailed(message.seq, message.opIds);
+          if (message.code === "SEQ_CONFLICT") this.onSeqConflict(message.seq, message.opIds);
+        }
         this.notify();
         break;
       }
@@ -258,18 +243,10 @@ export class DocumentClient {
     });
   }
 
-  // Current content shaped as a Quill Delta — for the editor binding, not the React
-  // snapshot, so it isn't recomputed on every notify.
   getContentsForEditor(): DeltaOp[] {
     return this.rga.getContentsForEditor();
   }
 
-  // Applies a whole batch of local edits (as many as one Quill delta) to the Rga and
-  // notifies subscribers only once, after everything has landed. Editor.tsx should
-  // never call this per-edit for a local mutation — Quill has already applied its whole
-  // delta to its own document by the time text-change fires, so notifying in between
-  // would run Editor's subscribe-diff-sync (quill.updateContents) against a
-  // half-applied Rga and desync Quill's indices from the CRDT.
   applyLocalEdits(edits: LocalEdit[]): void {
     if (edits.length === 0) return;
     const ops: Op[] = [];
@@ -292,18 +269,81 @@ export class DocumentClient {
     this.notify();
   }
 
-  // Resends every local op that hasn't been acked yet in one op message — safe to call
-  // repeatedly too, the server side is idempotent on opId.
   private flushOutbox(): void {
     if (this.outbox.size === 0) return;
-    const ops = [...this.outbox.values()].map((record) => record.op);
-    this.send({ type: "op", docId: this.docId, ops });
+    const unsequenced: Op[] = [];
+    const bySeq = new Map<number, Op[]>();
+    for (const record of this.outbox.values()) {
+      if (record.seq === undefined) {
+        unsequenced.push(record.op);
+        continue;
+      }
+      const group = bySeq.get(record.seq) ?? [];
+      group.push(record.op);
+      bySeq.set(record.seq, group);
+    }
+    if (unsequenced.length > 0) this.send({ type: "op", docId: this.docId, ops: unsequenced });
+    for (const [seq, ops] of bySeq) this.send({ type: "op", docId: this.docId, ops, seq });
   }
 
-  // Manual offline simulation — closes the live connection and skips reconnecting while
-  // true, while local edits still apply and queue in the outbox exactly like they would
-  // during a real network drop. Setting it back to false runs the same
-  // join -> catch-up -> outbox-flush path a real reconnect goes through.
+  private onPersistFailed(seq: number, opIds: OpIdShape[]): void {
+    this.tagOutbox(seq, opIds);
+    const state = this.persistRetries.get(seq) ?? { attempts: 0, timer: null };
+    this.persistRetries.set(seq, state);
+    if (state.timer) clearTimeout(state.timer);
+    state.timer = null;
+    state.attempts += 1;
+    if (state.attempts >= MAX_PERSIST_ATTEMPTS) {
+      this.lastError = `Could not save ${opIds.length} edit(s) after ${MAX_PERSIST_ATTEMPTS} attempts. They are kept on this device and will be sent again on reconnect.`;
+      return;
+    }
+    const delay = PERSIST_RETRY_BASE_MS * 2 ** (state.attempts - 1);
+    state.timer = setTimeout(() => this.resendSeq(seq), delay);
+  }
+
+  private resendSeq(seq: number): void {
+    const state = this.persistRetries.get(seq);
+    if (state) state.timer = null;
+    const ops = [...this.outbox.values()].filter((record) => record.seq === seq).map((record) => record.op);
+    if (ops.length === 0) {
+      this.persistRetries.delete(seq);
+      return;
+    }
+    this.send({ type: "op", docId: this.docId, ops, seq });
+  }
+
+  private onSeqConflict(seq: number, opIds: OpIdShape[]): void {
+    this.forgetRetry(seq);
+    for (const opId of opIds) {
+      const record = this.outbox.get(opIdToString(opId));
+      if (record) {
+        delete record.seq;
+        void addToOutbox(record);
+      }
+    }
+    this.flushOutbox();
+  }
+
+  private tagOutbox(seq: number, opIds: OpIdShape[]): void {
+    for (const opId of opIds) {
+      const record = this.outbox.get(opIdToString(opId));
+      if (record) {
+        record.seq = seq;
+        void addToOutbox(record);
+      }
+    }
+  }
+
+  private forgetRetry(seq: number): void {
+    const state = this.persistRetries.get(seq);
+    if (state?.timer) clearTimeout(state.timer);
+    this.persistRetries.delete(seq);
+  }
+
+  private forgetRetryIfNoOpsLeft(seq: number): void {
+    if (![...this.outbox.values()].some((record) => record.seq === seq)) this.forgetRetry(seq);
+  }
+
   setSimulatedOffline(offline: boolean): void {
     if (this.simulatedOffline === offline) return;
     this.simulatedOffline = offline;
@@ -374,6 +414,9 @@ export class DocumentClient {
   dispose(): void {
     this.closedByUser = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    for (const state of this.persistRetries.values()) {
+      if (state.timer) clearTimeout(state.timer);
+    }
     this.stopHeartbeat();
     this.ws?.close();
   }

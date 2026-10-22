@@ -17,7 +17,6 @@ const actionArb = fc.record({
   positionSeed: fc.nat(),
 });
 
-// runs a replica's own action stream against its Rga and returns the ops it produced
 function runReplicaActions(rga: Rga, actions: ActionSpec[]): Op[] {
   const ops: Op[] = [];
   for (const action of actions) {
@@ -34,7 +33,6 @@ function runReplicaActions(rga: Rga, actions: ActionSpec[]): Op[] {
   return ops;
 }
 
-// deterministic seeded Fisher-Yates shuffle, so any failing case reproduces from just the seed
 function seededShuffle<T>(items: T[], seed: number): T[] {
   const out = items.slice();
   let s = seed || 1;
@@ -49,8 +47,6 @@ function seededShuffle<T>(items: T[], seed: number): T[] {
 }
 
 describe("convergence (property-based)", () => {
-  // 3 replicas x 20-100 ops x 50 runs => several thousand ops run across the whole
-  // property execution, which is what satisfies the "5,000+ out-of-order concurrent operations" convergence target.
   test("replicas converge to the same document regardless of delivery order", () => {
     fc.assert(
       fc.property(
@@ -68,12 +64,9 @@ describe("convergence (property-based)", () => {
           const opsC = runReplicaActions(carol, actionsC);
           const allOps = [...opsA, ...opsB, ...opsC];
 
-          // alice's own view: apply everyone else's ops on top of her local state
           alice.applyAll(opsB);
           alice.applyAll(opsC);
 
-          // two independent observers replay the entire merged history in two
-          // different random orders (fully out-of-order, even within a single replica's own stream)
           const observerOne = new Rga("observer-1");
           const observerTwo = new Rga("observer-2");
           observerOne.applyAll(seededShuffle(allOps, seed));

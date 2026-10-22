@@ -7,11 +7,15 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm run test --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present",
-    "db:generate": "npm run db:generate --workspace=packages/database",
-    "db:migrate": "npm run db:migrate --workspace=packages/database",
-    "db:deploy": "npm run db:deploy --workspace=packages/database"
+    "test": "pnpm -r test",
+    "build": "pnpm -r build",
+    "db:generate": "pnpm --filter @ysync/database db:generate",
+    "db:migrate": "pnpm --filter @ysync/database db:migrate",
+    "db:deploy": "pnpm --filter @ysync/database db:deploy",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test:unit": "pnpm -r test:unit",
+    "test:integration": "pnpm --filter @ysync/server test:integration"
   },
   "devDependencies": {
     "typescript": "^5.5.4"

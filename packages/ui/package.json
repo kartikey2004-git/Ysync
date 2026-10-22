@@ -8,7 +8,10 @@
     "./lib/*": "./src/lib/*.ts"
   },
   "scripts": {
-    "lint": "tsc -p tsconfig.json --noEmit"
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node -e \"console.log('no tests in @ysync/ui')\"",
+    "test:unit": "node -e \"console.log('no tests in @ysync/ui')\""
   },
   "peerDependencies": {
     "react": "^19",

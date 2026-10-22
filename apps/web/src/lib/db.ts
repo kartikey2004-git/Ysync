@@ -12,6 +12,7 @@ export interface OutboxRecord {
   opId: string;
   op: Op;
   createdAt: number;
+  seq?: number;
 }
 
 export interface ReplicaRecord {
@@ -42,8 +43,6 @@ const DB_VERSION = 1;
 
 let dbPromise: Promise<IDBPDatabase<YSyncDB>> | null = null;
 
-// Kept lazy — only touches indexedDB when client-side code actually calls it, not on
-// module load — so importing this file during SSR is safe and won't error.
 function getDb(): Promise<IDBPDatabase<YSyncDB>> {
   dbPromise ??= openDB<YSyncDB>(DB_NAME, DB_VERSION, {
     upgrade(db) {
@@ -147,8 +146,6 @@ function randomFrom<T>(items: T[]): T {
 
 export async function getOrCreateReplica(docId: string): Promise<ReplicaRecord> {
   const db = await getDb();
-  // reuse the existing replica record if there is one — don't generate a new replicaId
-  // on every reload, or the server would see it as disconnected from its old replicaId's history
   const existing = await db.get("replica", docId);
   if (existing) return existing;
 

@@ -2,16 +2,13 @@ import { Redis } from "ioredis";
 import type { SeqAllocator } from "./SeqAllocator.js";
 import { logger, errorMeta } from "../logger.js";
 
-function seqKey(docId: string): string {
-  return `doc:${docId}:seq`;
-}
-
-// Real Redis-backed SeqAllocator — INCR is atomic, so this is the single source of truth for a document's next seq that every process shares.
 export class RedisSeqAllocator implements SeqAllocator {
   private readonly redis: Redis;
+  private readonly seqKey: (docId: string) => string;
 
-  constructor(redisUrl: string) {
+  constructor(redisUrl: string, keyPrefix = "") {
     this.redis = new Redis(redisUrl);
+    this.seqKey = (docId) => `${keyPrefix}doc:${docId}:seq`;
     this.redis.on("connect", () => logger.info("Redis seq allocator connected"));
     this.redis.on("reconnecting", () => logger.warn("Redis seq allocator reconnecting"));
     this.redis.on("end", () => logger.warn("Redis seq allocator connection ended"));
@@ -19,12 +16,11 @@ export class RedisSeqAllocator implements SeqAllocator {
   }
 
   async next(docId: string): Promise<number> {
-    return this.redis.incr(seqKey(docId));
+    return this.redis.incr(this.seqKey(docId));
   }
 
   async current(docId: string): Promise<number> {
-    // if the key was never created (no op has landed yet) Redis returns null — treat that as seq 0
-    const value = await this.redis.get(seqKey(docId));
+    const value = await this.redis.get(this.seqKey(docId));
     return value ? Number(value) : 0;
   }
 

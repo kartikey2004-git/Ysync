@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { opIdOf, opIdKeyOf, type Op } from "@ysync/crdt";
+import { opIdOf, opIdKeyOf, opIdToString, type Op } from "@ysync/crdt";
 import type { PresenceEntry } from "./presence/PresenceStore.js";
 import type { PresenceStore } from "./presence/PresenceStore.js";
 import type { PubSubBus } from "./pubsub/PubSubBus.js";
 import type { SeqAllocator } from "./seq/SeqAllocator.js";
-import type { PersistenceStore } from "./persistence/PersistenceStore.js";
+import { InMemoryPendingOpStore, type PendingOpStore } from "./pending/PendingOpStore.js";
+import type { LoadedDocument, PersistenceStore } from "./persistence/PersistenceStore.js";
 import { Room } from "./room.js";
 import type { WebSocket } from "ws";
 import { logger, errorMeta, summarizeOpIds } from "./logger.js";
@@ -13,6 +14,8 @@ interface RoomEntry {
   room: Room;
   sweepTimer: ReturnType<typeof setInterval>;
   emptySince: number | null;
+  snapshotInFlight: boolean;
+  rebuildInFlight: boolean;
 }
 
 interface OpFanoutPayload {
@@ -30,14 +33,11 @@ export interface RoomManagerOptions {
   presenceStore: PresenceStore;
   seqAllocator: SeqAllocator;
   persistenceStore: PersistenceStore;
-  // how long a presence entry stays valid without a refresh
   presenceTtlMs?: number;
-  // how often a room's presence sweep / idle-eviction / snapshot check runs
   sweepIntervalMs?: number;
-  // how long a room stays empty before its in-memory state gets dropped
   idleTimeoutMs?: number;
-  // this many ops since the last snapshot triggers a new snapshot + GC
   snapshotOpThreshold?: number;
+  pendingOps?: PendingOpStore;
 }
 
 function docChannel(docId: string): string {
@@ -48,7 +48,6 @@ function presenceChannel(docId: string): string {
   return `presence:${docId}`;
 }
 
-// Every active Room in this process is controlled through this class, and it also manages cross-process fan-out and persistence. Every published message carries its own processId so the subscriber side can skip its own echo — the local broadcast has already happened synchronously, the pub/sub round trip is only for other Cloud Run instances.
 export class RoomManager {
   private readonly rooms = new Map<string, RoomEntry>();
   private readonly processId = randomUUID();
@@ -60,6 +59,7 @@ export class RoomManager {
   private readonly sweepIntervalMs: number;
   private readonly idleTimeoutMs: number;
   private readonly snapshotOpThreshold: number;
+  private readonly pendingOps: PendingOpStore;
 
   constructor(options: RoomManagerOptions) {
     this.pubSubBus = options.pubSubBus;
@@ -70,10 +70,10 @@ export class RoomManager {
     this.sweepIntervalMs = options.sweepIntervalMs ?? 10_000;
     this.idleTimeoutMs = options.idleTimeoutMs ?? 5 * 60_000;
     this.snapshotOpThreshold = options.snapshotOpThreshold ?? 50;
+    this.pendingOps = options.pendingOps ?? new InMemoryPendingOpStore();
   }
 
   async getOrCreateRoom(docId: string): Promise<Room> {
-    // already in memory, no need to reload from Postgres
     const existing = this.rooms.get(docId);
     if (existing) {
       logger.debug("room reused", { docId, roomCount: this.rooms.size });
@@ -84,7 +84,6 @@ export class RoomManager {
     try {
       ({ snapshot, snapshotSeq, ops, latestSeq } = await this.persistenceStore.load(docId));
     } catch (err) {
-      // Postgres is down or the query failed — don't crash here, wrap the error and let it propagate
       logger.error("persistenceStore.load failed", { docId, error: errorMeta(err) });
       throw new Error(`failed to load document ${docId} from persistence`);
     }
@@ -100,6 +99,8 @@ export class RoomManager {
     const entry: RoomEntry = {
       room,
       emptySince: null,
+      snapshotInFlight: false,
+      rebuildInFlight: false,
       sweepTimer: setInterval(() => {
         void this.tick(docId);
       }, this.sweepIntervalMs),
@@ -114,7 +115,6 @@ export class RoomManager {
         void this.handleRemotePresence(docId, raw);
       });
     } catch (err) {
-      // subscribe failing means leaving the room half-created is wrong — clean up both the sweepTimer and the map entry, or it leaks
       logger.error("pubSubBus.subscribe failed", { docId, error: errorMeta(err) });
       clearInterval(entry.sweepTimer);
       this.rooms.delete(docId);
@@ -125,7 +125,6 @@ export class RoomManager {
     return room;
   }
 
-  // Registers the socket on the room and decides how to send catch-up: incremental sync if the in-memory op log covers everything after sinceSeq, otherwise a full snapshot as a fallback.
   async join(
     docId: string,
     replicaId: string,
@@ -134,9 +133,10 @@ export class RoomManager {
   ): Promise<{ kind: "sync"; seq: number; ops: Op[] } | { kind: "snapshot"; seq: number; state: ReturnType<Room["snapshot"]> }> {
     logger.debug("roomManager join start", { docId, replicaId, sinceSeq });
     const room = await this.getOrCreateRoom(docId);
+    const roomEntry = this.rooms.get(docId);
+    if (roomEntry) await this.catchUpFromPersistence(docId, roomEntry);
     const previousSocket = room.join(replicaId, socket);
     if (previousSocket && previousSocket !== socket && previousSocket.readyState === previousSocket.OPEN) {
-      // a previous socket was already joined under this replicaId (duplicate tab, or a reconnect whose close event hasn't arrived yet) — close it so it doesn't end up orphaned/unreachable. Room.leave's identity check (room.ts) makes sure this socket's own close event won't evict the new one that just took over.
       logger.warn("closing previous socket for replicaId (replaced by a new connection)", { docId, replicaId });
       previousSocket.close(4000, "replaced by a newer connection for this replicaId");
     }
@@ -153,7 +153,6 @@ export class RoomManager {
     return result;
   }
 
-  // emptySince gets set here, and tick() checks it against idleTimeoutMs — that's what decides when a room gets evicted (no cross-process signal needed)
   async leave(docId: string, replicaId: string, socket?: WebSocket): Promise<void> {
     const entry = this.rooms.get(docId);
     entry?.room.leave(replicaId, socket);
@@ -165,44 +164,69 @@ export class RoomManager {
     await this.removePresence(docId, replicaId);
   }
 
-  async applyClientOp(docId: string, senderReplicaId: string, ops: Op[]): Promise<void> {
+  async applyClientOp(docId: string, senderReplicaId: string, ops: Op[], requestedSeq?: number): Promise<void> {
     const room = await this.getOrCreateRoom(docId);
     const opIds = ops.map(opIdKeyOf);
 
     let seq: number;
-    try {
-      seq = await this.seqAllocator.next(docId);
-    } catch (err) {
-      // Redis is down, so a seq can't be allocated — better to tell the client to retry than to silently drop the op
-      logger.error("seqAllocator.next failed", { docId, replicaId: senderReplicaId, error: errorMeta(err) });
-      room.sendTo(senderReplicaId, {
-        type: "error",
-        code: "SEQ_ALLOC_FAILED",
-        message: "could not allocate a sequence number for your edit — it was not applied, please retry",
-      });
-      return;
+    if (requestedSeq !== undefined) {
+      const verdict = await this.checkResend(docId, requestedSeq, ops);
+      if (verdict.kind === "conflict") {
+        logger.warn("resend rejected: seq is held by a different op", {
+          docId,
+          replicaId: senderReplicaId,
+          seq: requestedSeq,
+          ...summarizeOpIds(opIds),
+          holderOpIds: verdict.holderOpIds,
+        });
+        room.sendTo(senderReplicaId, {
+          type: "error",
+          code: "SEQ_CONFLICT",
+          message: "that sequence number already holds a different edit, so this resend was rejected",
+          seq: requestedSeq,
+          opIds: ops.map(opIdOf),
+        });
+        return;
+      }
+      seq = requestedSeq;
+    } else {
+      try {
+        seq = await this.seqAllocator.next(docId);
+      } catch (err) {
+        logger.error("seqAllocator.next failed", { docId, replicaId: senderReplicaId, error: errorMeta(err) });
+        room.sendTo(senderReplicaId, {
+          type: "error",
+          code: "SEQ_ALLOC_FAILED",
+          message: "could not allocate a sequence number for your edit — it was not applied, please retry",
+        });
+        return;
+      }
     }
 
-    room.applyOps(ops, seq);
-    logger.debug("operation applied to room", { docId, replicaId: senderReplicaId, seq, ...summarizeOpIds(opIds) });
+    if (seq > room.lastAppliedSeq() + 1) {
+      const roomEntry = this.rooms.get(docId);
+      if (roomEntry) await this.catchUpFromPersistence(docId, roomEntry);
+    }
+    const newlyApplied = room.applyOps(ops, seq);
+    logger.debug("operation applied to room", { docId, replicaId: senderReplicaId, seq, newlyApplied, ...summarizeOpIds(opIds) });
 
-    // broadcast first, persist second — the user needs to see their own edit immediately, it shouldn't wait on DB write latency
-    room.broadcast({ type: "broadcast-op", docId, seq, ops }, senderReplicaId);
-    const fanoutPayload: OpFanoutPayload = { originId: this.processId, seq, ops };
-    try {
-      await this.pubSubBus.publish(docChannel(docId), JSON.stringify(fanoutPayload));
-      logger.debug("operation published", { docId, channel: docChannel(docId), seq, ...summarizeOpIds(opIds) });
-    } catch (err) {
-      // a failed publish is fine — local clients already got the broadcast, and persistence is tried below. Only *other* instances' clients miss this op until their next resync
-      logger.error("pubSubBus.publish failed", { docId, replicaId: senderReplicaId, seq, error: errorMeta(err) });
+    if (newlyApplied) {
+      room.broadcast({ type: "broadcast-op", docId, seq, ops }, senderReplicaId);
+      const fanoutPayload: OpFanoutPayload = { originId: this.processId, seq, ops };
+      try {
+        await this.pubSubBus.publish(docChannel(docId), JSON.stringify(fanoutPayload));
+        logger.debug("operation published", { docId, channel: docChannel(docId), seq, ...summarizeOpIds(opIds) });
+      } catch (err) {
+        logger.error("pubSubBus.publish failed", { docId, replicaId: senderReplicaId, seq, error: errorMeta(err) });
+      }
     }
 
     try {
       await this.persistenceStore.appendOps(docId, seq, ops);
       logger.info("operation persisted", { docId, replicaId: senderReplicaId, seq, ...summarizeOpIds(opIds) });
+      if (requestedSeq !== undefined) await this.clearPendingRecord(docId, seq);
       room.sendTo(senderReplicaId, { type: "ack", docId, seq, opIds: ops.map(opIdOf) });
     } catch (err) {
-      // the Postgres save failed, but the edit was already broadcast — no data loss, just tell the client it'll be retried on reconnect (it'll come back from the outbox)
       logger.error("failed to persist operation", {
         docId,
         replicaId: senderReplicaId,
@@ -210,11 +234,47 @@ export class RoomManager {
         ...summarizeOpIds(opIds),
         error: errorMeta(err),
       });
+      await this.recordPendingRecord(docId, seq, ops);
       room.sendTo(senderReplicaId, {
         type: "error",
         code: "PERSIST_FAILED",
         message: "your edit was applied and shared, but could not be durably saved — it will be retried on reconnect",
+        seq,
+        opIds: ops.map(opIdOf),
       });
+    }
+  }
+
+  private async checkResend(
+    docId: string,
+    seq: number,
+    ops: Op[],
+  ): Promise<{ kind: "ok" } | { kind: "conflict"; holderOpIds: string[] }> {
+    const recorded = await this.pendingOps.get(docId, seq);
+    const holders = recorded ? recorded.map(opIdToString) : await this.persistedOpKeysAt(docId, seq);
+    if (holders.length === 0) return { kind: "ok" };
+    const holderSet = new Set(holders);
+    return ops.map(opIdKeyOf).every((key) => holderSet.has(key)) ? { kind: "ok" } : { kind: "conflict", holderOpIds: holders };
+  }
+
+  private async persistedOpKeysAt(docId: string, seq: number): Promise<string[]> {
+    const batches = await this.persistenceStore.loadOpsRange(docId, seq, seq);
+    return batches.flatMap((batch) => batch.ops.map(opIdKeyOf));
+  }
+
+  private async recordPendingRecord(docId: string, seq: number, ops: Op[]): Promise<void> {
+    try {
+      await this.pendingOps.record(docId, seq, ops.map(opIdOf));
+    } catch (err) {
+      logger.error("failed to record pending ops for seq", { docId, seq, error: errorMeta(err) });
+    }
+  }
+
+  private async clearPendingRecord(docId: string, seq: number): Promise<void> {
+    try {
+      await this.pendingOps.clear(docId, seq);
+    } catch (err) {
+      logger.warn("failed to clear pending ops record", { docId, seq, error: errorMeta(err) });
     }
   }
 
@@ -225,11 +285,9 @@ export class RoomManager {
     try {
       await this.presenceStore.set(docId, entry, this.presenceTtlMs);
     } catch (err) {
-      // if presence didn't save to Redis, don't broadcast either — stale/wrong state isn't better
       logger.error("presenceStore.set failed", { docId, replicaId: senderReplicaId, error: errorMeta(err) });
       return;
     }
-    // debug, not info — every connected client heartbeats roughly every 8s, info level would flood the logs
     logger.debug("presence update", { docId, replicaId: senderReplicaId });
 
     room.broadcast({ type: "presence-update", docId, ...entry }, senderReplicaId);
@@ -242,7 +300,6 @@ export class RoomManager {
     }
   }
 
-  // same local-broadcast + cross-process fan-out pattern as updatePresence, just for the leave case — other instances need to know too, or their clients keep seeing a stale cursor
   async removePresence(docId: string, replicaId: string): Promise<void> {
     try {
       await this.presenceStore.remove(docId, replicaId);
@@ -274,13 +331,14 @@ export class RoomManager {
   private async handleRemoteOp(docId: string, raw: string): Promise<void> {
     try {
       const payload = JSON.parse(raw) as OpFanoutPayload;
-      // this is our own published message — already applied and broadcast it, don't redo it
       if (payload.originId === this.processId) return;
 
       const entry = this.rooms.get(docId);
-      // no local room on this process means no local sockets either — nobody to notify
       if (!entry) return;
-      entry.room.applyOps(payload.ops, payload.seq);
+      if (payload.seq > entry.room.lastAppliedSeq() + 1) {
+        await this.catchUpFromPersistence(docId, entry);
+      }
+      if (!entry.room.applyOps(payload.ops, payload.seq)) return;
       entry.room.broadcast({ type: "broadcast-op", docId, seq: payload.seq, ops: payload.ops });
       logger.info("remote operation delivered", {
         docId,
@@ -289,11 +347,9 @@ export class RoomManager {
         originId: payload.originId,
       });
 
-      // best-effort persist for an op that arrived via fan-out too — the originating process should already have saved it, and the (docId, opId) unique constraint makes a repeat insert safe, it won't duplicate
       try {
         await this.persistenceStore.appendOps(docId, payload.seq, payload.ops);
       } catch (err) {
-        // fine if this fails — the originating process already owns durability for this op
         logger.debug("redundant appendOps from fan-out failed (expected if already persisted by origin)", {
           docId,
           seq: payload.seq,
@@ -308,7 +364,7 @@ export class RoomManager {
   private async handleRemotePresence(docId: string, raw: string): Promise<void> {
     try {
       const payload = JSON.parse(raw) as PresenceFanoutPayload;
-      // same rule here: skip our own echo in the presence flow too
+
       if (payload.originId === this.processId) return;
 
       const entry = this.rooms.get(docId);
@@ -323,17 +379,102 @@ export class RoomManager {
     }
   }
 
+  private async fillRange(docId: string, room: Room, fromSeq: number, toSeq: number): Promise<void> {
+    if (fromSeq > toSeq) return;
+    try {
+      const batches = await this.persistenceStore.loadOpsRange(docId, fromSeq, toSeq);
+      for (const batch of batches) room.applyOps(batch.ops, batch.seq);
+      logger.info("gap filled from persistence", {
+        docId,
+        fromSeq,
+        toSeq,
+        batchCount: batches.length,
+        lastAppliedSeq: room.lastAppliedSeq(),
+      });
+    } catch (err) {
+      logger.error("failed to load op range for gap fill", { docId, fromSeq, toSeq, error: errorMeta(err) });
+    }
+  }
+
+  private async catchUpFromPersistence(docId: string, entry: RoomEntry): Promise<void> {
+    const { room } = entry;
+    let latestSeq: number;
+    try {
+      latestSeq = await this.persistenceStore.loadLatestSeq(docId);
+    } catch (err) {
+      logger.error("failed to read latestSeq for catch-up", { docId, error: errorMeta(err) });
+      return;
+    }
+    if (room.lastAppliedSeq() >= latestSeq) return;
+    await this.fillRange(docId, room, room.lastAppliedSeq() + 1, latestSeq);
+    if (room.lastAppliedSeq() >= latestSeq) return;
+
+    let loaded;
+    try {
+      loaded = await this.persistenceStore.load(docId);
+    } catch (err) {
+      logger.error("failed to load document for gap check", { docId, error: errorMeta(err) });
+      return;
+    }
+    if (loaded.snapshotSeq >= room.lastAppliedSeq() + 1) {
+      await this.rebuildRoom(docId, entry, loaded);
+      return;
+    }
+    logger.warn("room still has a gap after catch-up: persistence is missing ops below latestSeq", {
+      docId,
+      lastAppliedSeq: room.lastAppliedSeq(),
+      latestSeq,
+    });
+  }
+
+  private async rebuildRoom(docId: string, entry: RoomEntry, loaded: LoadedDocument): Promise<void> {
+    if (entry.rebuildInFlight) return;
+    entry.rebuildInFlight = true;
+    try {
+      const frontierBefore = entry.room.lastAppliedSeq();
+      const rebuilt = Room.hydrate(docId, loaded.snapshot, loaded.snapshotSeq, loaded.ops, loaded.latestSeq);
+      entry.room.adoptRebuilt(rebuilt);
+      entry.room.broadcast({
+        type: "snapshot",
+        docId,
+        seq: entry.room.currentSeq(),
+        state: entry.room.snapshot(),
+      });
+      logger.warn("room rebuilt from snapshot after an unrecoverable gap", {
+        docId,
+        frontierBefore,
+        snapshotSeq: loaded.snapshotSeq,
+        frontierAfter: entry.room.lastAppliedSeq(),
+      });
+    } catch (err) {
+      logger.error("room rebuild failed", { docId, error: errorMeta(err) });
+    } finally {
+      entry.rebuildInFlight = false;
+    }
+  }
+
   private async snapshotRoom(docId: string): Promise<void> {
     const entry = this.rooms.get(docId);
     if (!entry) return;
-    const { room } = entry;
+    if (entry.snapshotInFlight) return;
+    entry.snapshotInFlight = true;
+    try {
+      const { room } = entry;
 
-    room.compactTombstones();
-    const state = room.snapshot();
-    const atSeq = room.currentSeq();
-    await this.persistenceStore.writeSnapshot(docId, atSeq, state);
-    room.advanceCoverageFloor(atSeq);
-    logger.info("snapshot persisted", { docId, atSeq, nodeCount: state.length });
+      const atSeq = room.currentSeq();
+      if (room.lastAppliedSeq() < atSeq) {
+        logger.warn("skipping snapshot: room has a gap below atSeq", { docId, lastAppliedSeq: room.lastAppliedSeq(), atSeq });
+        return;
+      }
+
+      room.compactTombstones();
+      const state = room.snapshot();
+      await this.persistenceStore.writeSnapshot(docId, atSeq, state);
+      room.advanceCoverageFloor(atSeq);
+      logger.info("snapshot persisted", { docId, atSeq, nodeCount: state.length });
+    } finally {
+      entry.snapshotInFlight = false;
+    }
   }
 
   private async tick(docId: string): Promise<void> {
@@ -341,7 +482,6 @@ export class RoomManager {
     if (!entry) return;
 
     try {
-      // a heartbeat TTL expiring means the client disconnected without sending a clean leave — clean these replicaIds up with a presence-leave too
       const expired = await this.presenceStore.sweep(docId);
       for (const replicaId of expired) {
         entry.room.broadcast({ type: "presence-leave", docId, replicaId });
@@ -349,14 +489,14 @@ export class RoomManager {
         await this.pubSubBus.publish(presenceChannel(docId), JSON.stringify(payload));
       }
 
-      // crossing the threshold triggers a snapshot, otherwise the Operation table just keeps growing forever
+      await this.catchUpFromPersistence(docId, entry);
+
       if (entry.room.getOpsSinceSnapshot() >= this.snapshotOpThreshold) {
         await this.snapshotRoom(docId);
       }
 
       if (entry.room.isEmpty()) {
         entry.emptySince ??= Date.now();
-        // past the idle timeout, drop the room's in-memory state — if a client shows up later, getOrCreateRoom just reloads it from Postgres, no data loss. Only clearInterval/delete *after* both unsubscribes succeed — doing it before would mean that if one unsubscribe fails (the outer catch swallows it, no retry), the sweepTimer would already be dead and this room would stay stale forever, never evicted or retried.
         if (Date.now() - entry.emptySince >= this.idleTimeoutMs) {
           await this.pubSubBus.unsubscribe(docChannel(docId));
           await this.pubSubBus.unsubscribe(presenceChannel(docId));
@@ -368,7 +508,6 @@ export class RoomManager {
         entry.emptySince = null;
       }
     } catch (err) {
-      // this runs inside a setInterval with nothing awaiting it — a thrown error here would crash the process directly, so the try/catch is mandatory
       logger.error("tick failed", { docId, error: errorMeta(err) });
     }
   }

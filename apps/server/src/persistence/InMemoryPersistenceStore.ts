@@ -17,7 +17,6 @@ function emptyDoc(): DocState {
   return { latestSeq: 0, ops: [], seenOpIds: new Set(), snapshot: null };
 }
 
-// groups consecutive rows with the same seq into a batch (insertion order is already seq-ordered)
 function groupBySeq(rows: StoredOp[]): OpBatch[] {
   const batches: OpBatch[] = [];
   for (const row of rows) {
@@ -31,7 +30,6 @@ function groupBySeq(rows: StoredOp[]): OpBatch[] {
   return batches;
 }
 
-// In-memory version of Document/Operation/Snapshot, following the same contract as PrismaPersistenceStore
 export class InMemoryPersistenceStore implements PersistenceStore {
   private readonly docs = new Map<string, DocState>();
 
@@ -47,6 +45,16 @@ export class InMemoryPersistenceStore implements PersistenceStore {
     };
   }
 
+  async loadOpsRange(docId: string, fromSeq: number, toSeq: number): Promise<OpBatch[]> {
+    const doc = this.docs.get(docId);
+    if (!doc) return [];
+    return groupBySeq(doc.ops.filter((row) => row.seq >= fromSeq && row.seq <= toSeq));
+  }
+
+  async loadLatestSeq(docId: string): Promise<number> {
+    return this.docs.get(docId)?.latestSeq ?? 0;
+  }
+
   async appendOps(docId: string, seq: number, ops: Op[]): Promise<void> {
     let doc = this.docs.get(docId);
     if (!doc) {
@@ -57,7 +65,7 @@ export class InMemoryPersistenceStore implements PersistenceStore {
 
     for (const op of ops) {
       const opIdKey = opIdKeyOf(op);
-      if (doc.seenOpIds.has(opIdKey)) continue; // the same op arriving twice shouldn't save a duplicate — mirrors Postgres's unique constraint + skipDuplicates
+      if (doc.seenOpIds.has(opIdKey)) continue;
       doc.seenOpIds.add(opIdKey);
       doc.ops.push({ seq, op });
     }
@@ -70,7 +78,6 @@ export class InMemoryPersistenceStore implements PersistenceStore {
       this.docs.set(docId, doc);
     }
     doc.snapshot = { atSeq, state };
-    // ops older than the snapshot are redundant now — drop them or the list just keeps growing
     doc.ops = doc.ops.filter((row) => row.seq > atSeq);
     doc.latestSeq = Math.max(doc.latestSeq, atSeq);
   }

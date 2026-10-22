@@ -1,6 +1,5 @@
 import type { SeqAllocator } from "./SeqAllocator.js";
 
-// a shared counter that multiple InMemorySeqAllocators can point at to simulate one Redis
 export class InMemorySeqCounter {
   private readonly counters = new Map<string, number>();
 
@@ -30,7 +29,5 @@ export class InMemorySeqAllocator implements SeqAllocator {
     return this.counter.current(docId);
   }
 
-  async close(): Promise<void> {
-    // nothing to release here, this only exists to satisfy the interface
-  }
+  async close(): Promise<void> {}
 }

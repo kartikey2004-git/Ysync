@@ -15,7 +15,10 @@
     "build": "tsc -p tsconfig.json",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy"
+    "db:deploy": "prisma migrate deploy",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node -e \"console.log('no tests in @ysync/database')\"",
+    "test:unit": "node -e \"console.log('no tests in @ysync/database')\""
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.9.1",

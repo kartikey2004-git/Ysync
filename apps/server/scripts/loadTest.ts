@@ -1,9 +1,3 @@
-// Load / propagation-latency benchmark.
-
-// Spins up a real WS server (in-process, on an ephemeral port) and connects a large number of concurrent real WebSocket clients to the same document. Each client takes a turn sending an op; the time for every other connected client to receive the broadcast-op is recorded.
-
-// Prints p50 / p95 / max / avg at the end, against a sub-20ms server-side propagation target. Env vars: LOAD_TEST_CLIENTS (default 60), LOAD_TEST_ROUNDS (default 30), REDIS_URL (optional — uses the real Redis pub/sub bus if reachable, otherwise falls back to the in-memory one and says so in the report).
-
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
 import type { ServerMessage } from "@ysync/protocol";
@@ -25,7 +19,6 @@ const REDIS_URL = process.env.REDIS_URL;
 async function isRedisReachable(url: string): Promise<boolean> {
   const client = new Redis(url, { lazyConnect: true, retryStrategy: () => null, connectTimeout: 500 });
   
-  // this error listener is intentionally empty — Redis being unreachable is an expected outcome here, not a crash
   client.on("error", () => {});
   try {
     await client.connect();
@@ -43,7 +36,7 @@ function connectClient(url: string, replicaId: string): Promise<WebSocket> {
     ws.once("open", () => {
       ws.send(JSON.stringify({ type: "join", docId: DOC_ID, replicaId, sinceSeq: 0 }));
     });
-    ws.once("message", () => resolve(ws)); // the first message is always the join reply (sync/snapshot)
+    ws.once("message", () => resolve(ws));
     ws.once("error", reject);
   });
 }
@@ -140,7 +133,6 @@ async function main(): Promise<void> {
 
   for (const client of clients) client.close();
 
-  // each client closing triggers an async server-side `leave` (removing presence + a pub/sub publish), and the WS close event itself doesn't await that — give the in-flight publishes a moment to land, otherwise closing the shared Redis connections below would cut them off mid-flight
   await new Promise<void>((resolve) => setTimeout(resolve, 200));
 
   await server.roomManager.close();

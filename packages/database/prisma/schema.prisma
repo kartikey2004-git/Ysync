@@ -7,8 +7,6 @@ datasource db {
   provider = "postgresql"
 }
 
-// Document.id is the client-facing docId used throughout apps/server
-// (Redis channel names, Room, RoomManager) — not a separate generated id.
 model Document {
   id        String   @id
   latestSeq Int      @default(0)
@@ -16,11 +14,6 @@ model Document {
   updatedAt DateTime @updatedAt
 }
 
-// One row per Op. Several rows can share the same `seq` — seq is assigned
-// per client-submitted batch (RoomManager.applyClientOp), not per op.
-// targetId/mark/formatValue are populated only for type = "format" (see
-// @ysync/crdt's FormatOp) — a delete op's target is recovered from opId itself
-// (opIdKeyOf(deleteOp) === targetId), it doesn't need its own column.
 model Operation {
   id          BigInt   @id @default(autoincrement())
   docId       String

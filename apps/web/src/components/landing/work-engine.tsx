@@ -2,11 +2,7 @@
 
 import { Feature, leftFeatures, rightFeatures } from "@/lib/landing-data";
 
-export default function GroundworkEngineSection({
-  onCreateNew,
-}: {
-  onCreateNew?: () => void;
-}) {
+export default function GroundworkEngineSection() {
   return (
     <section className="bg-black py-12 sm:py-16 lg:py-24">
       <div className="w-full px-4 sm:px-6 lg:px-10">

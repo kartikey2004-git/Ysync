@@ -22,9 +22,6 @@ function messageTypes(sent: string[]): string[] {
   return sent.map((raw) => (JSON.parse(raw) as { type: string }).type);
 }
 
-// Two separate RoomManagers share one in-memory "Redis" (broker, presence store, seq
-// counter) — simulating two server processes behind the same real Redis, so
-// multi-instance fan-out gets tested without running a live Redis in the default test run.
 function createTestManagers() {
   const broker = new InMemoryBroker();
   const presenceStore = new InMemoryPresenceStore();
@@ -81,10 +78,8 @@ describe("RoomManager multi-instance fan-out", () => {
     expect(roomA.snapshot()).toEqual(roomB.snapshot());
     expect(roomB.snapshot()[0]?.value).toBe("h");
 
-    // alice (the sender) gets an ack, her own op never comes back as a broadcast
     expect(messageTypes(alice.sent)).toContain("ack");
     expect(messageTypes(alice.sent)).not.toContain("broadcast-op");
-    // bob is on the other instance, so this only reaches him via fan-out
     expect(messageTypes(bob.sent)).toContain("broadcast-op");
   });
 
