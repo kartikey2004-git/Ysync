@@ -98,7 +98,7 @@ If you use a custom frontend domain, update `ALLOWED_ORIGINS` on the backend and
 - Both production Vercel deployments are ready and publicly accessible. The frontend homepage and `/doc/deploy-smoke` returned HTTP 200; backend `GET /api/ws` returned `{"ok":true}`.
 - The two existing Prisma migrations were applied to the new Neon database using its direct connection URL. The backend runtime uses the pooled URL.
 - `apps/server/scripts/smoke-deployment.mjs` connected multiple clients to production, verified join, edit acknowledgement, edit broadcast, presence, and operation replay.
-- The 300-second Function timeout, browser reconnection after timeout, cross-instance Redis fan-out, and a cold restart loading from Neon remain to be exercised under a longer production test.
+- An edit written before the Git-triggered backend rollout replayed successfully after the new deployment. The 300-second Function timeout, browser reconnection after timeout, and cross-instance Redis fan-out remain to be exercised under a longer production test.
 - The repository's `.env.example` contains local Docker URLs; production values are in Vercel. Keep `.env` gitignored.
 
 ## Official references
