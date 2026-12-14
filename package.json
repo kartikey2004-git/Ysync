@@ -1,6 +1,7 @@
 {
   "name": "ysync",
   "private": true,
+  "packageManager": "pnpm@9.15.9",
   "version": "0.1.0",
   "workspaces": [
     "packages/*",
@@ -9,6 +10,8 @@
   "scripts": {
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
+    "build:server": "pnpm --filter @ysync/database db:generate && pnpm --filter @ysync/crdt build && pnpm --filter @ysync/database build && pnpm --filter @ysync/protocol build && pnpm --filter @ysync/server build",
+    "build:web": "pnpm --filter @ysync/crdt build && pnpm --filter @ysync/protocol build && pnpm --filter @ysync/web build",
     "db:generate": "npm run db:generate --workspace=packages/database",
     "db:migrate": "npm run db:migrate --workspace=packages/database",
     "db:deploy": "npm run db:deploy --workspace=packages/database"

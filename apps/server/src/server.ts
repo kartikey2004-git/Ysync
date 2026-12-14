@@ -9,6 +9,7 @@ import { logger, errorMeta } from "./logger.js";
 export interface CreateServerOptions extends RoomManagerOptions {
   // left unset/empty, origin checking stays disabled, no breaking change without an opt-in
   allowedOrigins?: string[];
+  websocketPath?: string;
 }
 
 const MAX_WS_PAYLOAD_BYTES = 1_048_576; // 1 MiB well above realistic edit batches, but still bounded
@@ -36,11 +37,15 @@ export function createServer(options: CreateServerOptions): YSyncServer {
   app.get("/health", (_req, res) => {
     res.status(200).json({ ok: true });
   });
+  app.get("/api/ws", (_req, res) => {
+    res.status(200).json({ ok: true });
+  });
 
   const httpServer = http.createServer(app);
   const allowedOrigins = options.allowedOrigins;
   const wss = new WebSocketServer({
     server: httpServer,
+    path: options.websocketPath,
     maxPayload: MAX_WS_PAYLOAD_BYTES,
     // allow every origin when allowedOrigins isn't configured, enforcement only kicks in when opted into
     verifyClient: allowedOrigins?.length

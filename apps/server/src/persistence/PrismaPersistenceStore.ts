@@ -6,7 +6,7 @@ import {
   type Op,
   type RgaSnapshotNode,
 } from "@ysync/crdt";
-import { createPrismaClient, type Prisma, type PrismaClient } from "@ysync/database";
+import { createPrismaClient, Prisma, type PrismaClient } from "@ysync/database";
 import type { LoadedDocument, OpBatch, PersistenceStore } from "./PersistenceStore.js";
 import { logger, errorMeta, summarizeOpIds } from "../logger.js";
 
@@ -32,7 +32,7 @@ function toRow(docId: string, seq: number, op: Op) {
       type: "insert",
       originId: op.originId ? opIdToString(op.originId) : null,
       value: op.value,
-      attrs: (op.attrs ?? null) as Prisma.InputJsonValue | null,
+      attrs: op.attrs == null ? Prisma.DbNull : op.attrs as Prisma.InputJsonValue,
       targetId: null,
       mark: null,
       formatValue: null,
@@ -46,7 +46,7 @@ function toRow(docId: string, seq: number, op: Op) {
       type: "format",
       originId: null,
       value: null,
-      attrs: null,
+      attrs: Prisma.DbNull,
       targetId: opIdToString(op.targetId),
       mark: op.mark,
       formatValue: op.value === true,
@@ -59,7 +59,7 @@ function toRow(docId: string, seq: number, op: Op) {
     type: "delete",
     originId: null,
     value: null,
-    attrs: null,
+    attrs: Prisma.DbNull,
     targetId: null,
     mark: null,
     formatValue: null,
