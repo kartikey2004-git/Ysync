@@ -20,11 +20,13 @@ class MemoryTransport extends Transport {
 
 function loggerWithMemoryTransport(overrides: { level?: string } = {}) {
   const transport = new MemoryTransport();
+
   const testLogger = createLogger({
     level: overrides.level,
     format: winston.format.json(),
     transports: [transport],
   });
+
   return { logger: testLogger, logs: transport.logs };
 }
 
@@ -38,9 +40,15 @@ describe("logger", () => {
   test("structured metadata is preserved on a log call", () => {
     const { logger: testLogger, logs } = loggerWithMemoryTransport();
 
-    testLogger.info("operation persisted", { docId: "doc-1", replicaId: "alice", seq: 5, opIds: ["1@alice"] });
+    testLogger.info("operation persisted", {
+      docId: "doc-1",
+      replicaId: "alice",
+      seq: 5,
+      opIds: ["1@alice"],
+    });
 
     expect(logs).toHaveLength(1);
+
     const entry = logs[0]!;
     expect(entry.level).toBe("info");
     expect(entry.message).toBe("operation persisted");
@@ -62,7 +70,9 @@ describe("logger", () => {
   });
 
   test("log level filters out lower-priority levels", () => {
-    const { logger: testLogger, logs } = loggerWithMemoryTransport({ level: "warn" });
+    const { logger: testLogger, logs } = loggerWithMemoryTransport({
+      level: "warn",
+    });
 
     testLogger.debug("noisy debug line");
     testLogger.info("routine info line");
@@ -74,6 +84,7 @@ describe("logger", () => {
 
   test("errorMeta preserves message/name/stack for a real Error", () => {
     const err = new Error("boom");
+
     const meta = errorMeta(err);
 
     expect(meta.message).toBe("boom");
@@ -90,14 +101,23 @@ describe("logger", () => {
 
   test("an error logged via errorMeta keeps its context alongside the stack", () => {
     const { logger: testLogger, logs } = loggerWithMemoryTransport();
+
     const err = new Error("redis unreachable");
 
-    testLogger.error("seqAllocator.next failed", { docId: "doc-1", replicaId: "bob", error: errorMeta(err) });
+    testLogger.error("seqAllocator.next failed", {
+      docId: "doc-1",
+      replicaId: "bob",
+      error: errorMeta(err),
+    });
 
     const entry = logs[0]!;
     expect(entry.docId).toBe("doc-1");
     expect(entry.replicaId).toBe("bob");
-    expect((entry.error as { message: string }).message).toBe("redis unreachable");
-    expect((entry.error as { stack: string }).stack).toContain("redis unreachable");
+    expect((entry.error as { message: string }).message).toBe(
+      "redis unreachable",
+    );
+    expect((entry.error as { stack: string }).stack).toContain(
+      "redis unreachable",
+    );
   });
 });

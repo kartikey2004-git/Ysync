@@ -74,17 +74,17 @@ describe("mixed operations", () => {
 
   test("add multiple elements after multiple deletions", () => {
     const rga = new Rga();
-    rga.localInsert(0, "q"); // q
-    rga.localInsert(1, "b"); // qb
-    rga.localInsert(2, "c"); // qbc
-    rga.localDelete(2); // qb
-    rga.localInsert(2, "d"); // qbd
-    rga.localInsert(3, "e"); // qbde
-    rga.localDelete(2); // qbe
-    rga.localDelete(2); // qb
-    rga.localInsert(2, "f"); // qbf
-    rga.localInsert(3, "g"); // qbfg
-    rga.localInsert(0, "h"); // hqbfg
+    rga.localInsert(0, "q");
+    rga.localInsert(1, "b");
+    rga.localInsert(2, "c");
+    rga.localDelete(2);
+    rga.localInsert(2, "d");
+    rga.localInsert(3, "e");
+    rga.localDelete(2);
+    rga.localDelete(2);
+    rga.localInsert(2, "f");
+    rga.localInsert(3, "g");
+    rga.localInsert(0, "h");
     expect(rga.read()).toEqual("hqbfg");
   });
 });
@@ -92,12 +92,10 @@ describe("mixed operations", () => {
 describe("replication", () => {
   test("apply() replays a remote replica's ops and converges", () => {
     const alice = new Rga("alice");
+
     const bob = new Rga("bob");
 
-    const ops = [
-      alice.localInsert(0, "h"),
-      alice.localInsert(1, "i"),
-    ];
+    const ops = [alice.localInsert(0, "h"), alice.localInsert(1, "i")];
     bob.applyAll(ops);
 
     expect(bob.read()).toEqual(alice.read());
@@ -105,7 +103,9 @@ describe("replication", () => {
 
   test("apply() is idempotent — replaying the same op twice is a no-op", () => {
     const alice = new Rga("alice");
+
     const bob = new Rga("bob");
+
     const op = alice.localInsert(0, "x");
 
     bob.apply(op);
@@ -116,23 +116,25 @@ describe("replication", () => {
 
   test("apply() buffers an insert until its origin arrives, then integrates it", () => {
     const alice = new Rga("alice");
+
     const bob = new Rga("bob");
 
     const first = alice.localInsert(0, "a");
-    const second = alice.localInsert(1, "b");
 
-    // deliberately delivering these out of causal order
+    const second = alice.localInsert(1, "b");
     bob.apply(second);
-    expect(bob.read()).toEqual(""); // origin hasn't arrived yet, so this sits in the buffer
+    expect(bob.read()).toEqual("");
     bob.apply(first);
     expect(bob.read()).toEqual("ab");
   });
 
   test("apply() buffers a delete until its target arrives", () => {
     const alice = new Rga("alice");
+
     const bob = new Rga("bob");
 
     const insertOp = alice.localInsert(0, "z");
+
     const deleteOp = alice.localDelete(0);
 
     bob.apply(deleteOp);
@@ -146,10 +148,10 @@ describe("replication", () => {
     alice.localInsert(0, "q");
 
     const bob = Rga.fromSnapshot(alice.toSnapshot(), "bob");
-    const carol = Rga.fromSnapshot(alice.toSnapshot(), "carol");
 
-    // bob and carol both insert after "q" concurrently
+    const carol = Rga.fromSnapshot(alice.toSnapshot(), "carol");
     const bobOp = bob.localInsert(1, "b");
+
     const carolOp = carol.localInsert(1, "c");
 
     alice.apply(bobOp);
@@ -200,7 +202,10 @@ describe("formatting", () => {
     rga.localInsert(0, "a", { bold: true });
     rga.localFormat(0, 1, { bold: null });
 
-    expect(rga.getContentsForEditor()).toEqual([{ insert: "a" }, { insert: "\n" }]);
+    expect(rga.getContentsForEditor()).toEqual([
+      { insert: "a" },
+      { insert: "\n" },
+    ]);
   });
 
   test("localFormat merges with existing marks instead of replacing them", () => {
@@ -216,9 +221,10 @@ describe("formatting", () => {
 
   test("localFormat spanning multiple characters formats all of them and leaves the rest untouched", () => {
     const rga = new Rga();
+
     for (const [i, ch] of [..."hello"].entries()) rga.localInsert(i, ch);
 
-    rga.localFormat(1, 3, { bold: true }); // "ell"
+    rga.localFormat(1, 3, { bold: true });
 
     expect(rga.read()).toEqual("hello");
     expect(rga.getContentsForEditor()).toEqual([
@@ -252,13 +258,11 @@ describe("formatting", () => {
 
     const bob = Rga.fromSnapshot(alice.toSnapshot(), "bob");
 
-    const aliceOps = alice.localFormat(0, 2, { bold: true }); // "ab"
-    const bobOps = bob.localFormat(1, 2, { italic: true }); // "bc"
+    const aliceOps = alice.localFormat(0, 2, { bold: true });
+    const bobOps = bob.localFormat(1, 2, { italic: true });
 
     alice.applyAll(bobOps);
     bob.applyAll(aliceOps);
-
-    // the overlapping character "b" picks up both marks — it must NOT become two characters
     expect(alice.read()).toEqual("abc");
     expect(bob.read()).toEqual(alice.read());
     expect(bob.getContentsForEditor()).toEqual(alice.getContentsForEditor());
@@ -275,9 +279,8 @@ describe("formatting", () => {
     alice.localInsert(0, "a");
 
     const bob = Rga.fromSnapshot(alice.toSnapshot(), "bob");
-
-    // both replicas race to decide "bold" for the same character, one setting it, one clearing it
     const aliceOps = alice.localFormat(0, 1, { bold: true });
+
     const bobOps = bob.localFormat(0, 1, { bold: null });
 
     alice.applyAll(bobOps);
@@ -303,12 +306,10 @@ describe("snapshot + tombstone compaction", () => {
     rga.localInsert(0, "a");
     rga.localInsert(1, "b");
     rga.localInsert(2, "c");
-    rga.localDelete(1); // tombstone "b"
+    rga.localDelete(1);
 
     rga.compactTombstones();
     expect(rga.read()).toEqual("ac");
-
-    // a new insert anchored after the (now compacted) tombstone should still land in the right place
     rga.localInsert(1, "x");
     expect(rga.read()).toEqual("axc");
   });

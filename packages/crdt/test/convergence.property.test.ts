@@ -16,14 +16,16 @@ const actionArb = fc.record({
   charIndex: fc.integer({ min: 0, max: ALPHABET.length - 1 }),
   positionSeed: fc.nat(),
 });
-
-// runs a replica's own action stream against its Rga and returns the ops it produced
 function runReplicaActions(rga: Rga, actions: ActionSpec[]): Op[] {
   const ops: Op[] = [];
+
   for (const action of actions) {
     const currentLength = rga.read().length;
+
     if (action.kind === "insert" || currentLength === 0) {
-      const position = currentLength === 0 ? 0 : action.positionSeed % (currentLength + 1);
+      const position =
+        currentLength === 0 ? 0 : action.positionSeed % (currentLength + 1);
+
       const value = ALPHABET[action.charIndex] as string;
       ops.push(rga.localInsert(position, value));
     } else {
@@ -31,26 +33,27 @@ function runReplicaActions(rga: Rga, actions: ActionSpec[]): Op[] {
       ops.push(rga.localDelete(position));
     }
   }
+
   return ops;
 }
-
-// deterministic seeded Fisher-Yates shuffle, so any failing case reproduces from just the seed
 function seededShuffle<T>(items: T[], seed: number): T[] {
   const out = items.slice();
+
   let s = seed || 1;
+
   for (let i = out.length - 1; i > 0; i--) {
     s = (s * 1103515245 + 12345) & 0x7fffffff;
     const j = s % (i + 1);
+
     const tmp = out[i] as T;
     out[i] = out[j] as T;
     out[j] = tmp;
   }
+
   return out;
 }
 
 describe("convergence (property-based)", () => {
-  // 3 replicas x 20-100 ops x 50 runs => several thousand ops run across the whole
-  // property execution, which is what satisfies the "5,000+ out-of-order concurrent operations" convergence target.
   test("replicas converge to the same document regardless of delivery order", () => {
     fc.assert(
       fc.property(
@@ -60,30 +63,31 @@ describe("convergence (property-based)", () => {
         fc.nat(),
         (actionsA, actionsB, actionsC, seed) => {
           const alice = new Rga("alice");
+
           const bob = new Rga("bob");
+
           const carol = new Rga("carol");
 
           const opsA = runReplicaActions(alice, actionsA);
-          const opsB = runReplicaActions(bob, actionsB);
-          const opsC = runReplicaActions(carol, actionsC);
-          const allOps = [...opsA, ...opsB, ...opsC];
 
-          // alice's own view: apply everyone else's ops on top of her local state
+          const opsB = runReplicaActions(bob, actionsB);
+
+          const opsC = runReplicaActions(carol, actionsC);
+
+          const allOps = [...opsA, ...opsB, ...opsC];
           alice.applyAll(opsB);
           alice.applyAll(opsC);
-
-          // two independent observers replay the entire merged history in two
-          // different random orders (fully out-of-order, even within a single replica's own stream)
           const observerOne = new Rga("observer-1");
+
           const observerTwo = new Rga("observer-2");
           observerOne.applyAll(seededShuffle(allOps, seed));
           observerTwo.applyAll(seededShuffle(allOps, seed + 1));
 
           expect(observerOne.read()).toEqual(alice.read());
           expect(observerTwo.read()).toEqual(alice.read());
-        }
+        },
       ),
-      { numRuns: 50 }
+      { numRuns: 50 },
     );
   });
 });

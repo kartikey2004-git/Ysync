@@ -1,4 +1,4 @@
-"use client"; 
+"use client";
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -15,6 +15,7 @@ import { LandingNav } from "../components/landing/navbar";
 
 export default function HomePage() {
   const router = useRouter();
+
   const [slugInput, setSlugInput] = useState("");
 
   function createNew(): void {
@@ -24,7 +25,9 @@ export default function HomePage() {
 
   function joinExisting(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
+
     const slug = slugInput.trim();
+
     if (slug) router.push(`/doc/${slug}`);
   }
 

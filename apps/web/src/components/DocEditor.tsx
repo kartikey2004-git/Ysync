@@ -4,8 +4,9 @@ import dynamic from "next/dynamic";
 import { useDocument } from "@/lib/useDocument";
 import { PresenceList } from "./PresenceList";
 
-// Quill touches `document` at module-evaluation time, which crashes Next.js's SSR pass despite this being a "use client" component — ssr:false keeps it (and quill-delta) out of the server bundle entirely
-const Editor = dynamic(() => import("./Editor").then((mod) => mod.Editor), { ssr: false });
+const Editor = dynamic(() => import("./Editor").then((mod) => mod.Editor), {
+  ssr: false,
+});
 
 interface DocEditorProps {
   slug: string;
@@ -31,7 +32,10 @@ export function DocEditor({ slug }: DocEditorProps) {
 
         <button
           type="button"
-          onClick={() => client?.setSimulatedOffline(!snapshot.simulatedOffline)}
+          onClick={() =>
+            client?.setSimulatedOffline(!snapshot.simulatedOffline)
+          }
+
           disabled={!client}
           aria-pressed={snapshot.simulatedOffline}
           className={`inline-flex w-fit items-center gap-2 border px-3 py-1.5 text-xs font-medium uppercase tracking-wider transition disabled:cursor-not-allowed disabled:opacity-40 ${
@@ -40,7 +44,9 @@ export function DocEditor({ slug }: DocEditorProps) {
               : "border-neutral-300 bg-white text-neutral-600 hover:border-neutral-400"
           }`}
         >
-          <span className={`h-1.5 w-1.5 ${snapshot.simulatedOffline ? "bg-white" : "bg-neutral-400"}`} />
+          <span
+            className={`h-1.5 w-1.5 ${snapshot.simulatedOffline ? "bg-white" : "bg-neutral-400"}`}
+          />
           Simulate offline
         </button>
       </header>

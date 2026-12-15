@@ -9,8 +9,7 @@ export function WorkFlow() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 opacity-60"
         style={{
-          backgroundImage:
-            "radial-gradient(#d4d4d8 1px, transparent 1px)",
+          backgroundImage: "radial-gradient(#d4d4d8 1px, transparent 1px)",
           backgroundSize: "12px 12px",
         }}
       />
@@ -23,7 +22,9 @@ export function WorkFlow() {
         </div>
 
         <h2 className="mx-auto max-w-[900px] text-center text-[1.125rem] font-medium leading-[1.25] sm:text-[clamp(2rem,3.6vw,3rem)] sm:leading-[1.05] tracking-[-0.045em] text-black">
-          <span className="block whitespace-nowrap sm:whitespace-normal">Start a document. Share the link.</span>
+          <span className="block whitespace-nowrap sm:whitespace-normal">
+            Start a document. Share the link.
+          </span>
           <span className="mt-2 block sm:mt-3">
             Write together, even offline.
           </span>

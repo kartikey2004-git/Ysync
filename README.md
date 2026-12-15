@@ -1,104 +1,50 @@
 # YSync
 
-A real-time collaborative text editor built on a custom sequence CRDT -
-concurrent edits from any number of replicas converge without a central
-lock, work fully offline, and reconcile with zero data loss on reconnect.
+YSync is a browser-based collaborative text editor. Each browser maintains a local sequence CRDT and sends operations over WebSocket. The server maintains active document rooms, uses Redis for sequence allocation, presence, and cross-instance fan-out, and stores operations and snapshots in PostgreSQL. The repository contains a Next.js frontend, an Express/`ws` server, and shared CRDT, protocol, database, and UI packages.
 
-The CRDT is an RGA (Replicated Growable Array) variant, implemented as a
-Timestamped Insertion (TI) List. The system it runs inside (the
-WebSocket sync server, Postgres persistence, Redis fan-out, the Next.js
-client). 
+The editor supports text insertion and deletion, four boolean formatting marks exposed by the toolbar, remote cursor and selection display, and editing during a disconnection. The client queues operations locally and resends them after reconnecting. **The implementation does not guarantee lossless offline recovery or globally ordered delivery**; [SYSTEM.md](SYSTEM.md) specifies the actual consistency and failure boundaries.
 
-## Key features
+## Architecture at a glance
 
-- **Custom sequence CRDT** ([`packages/crdt`](./packages/crdt)) — an RGA
-  implementation anchored by recorded origin ids (not live list
-  positions), verified by property-based tests simulating thousands of
-  out-of-order concurrent operations.
-- **WebSocket sync server** ([`apps/server`](./apps/server)) — per-document
-  awareness/presence (cursors, selections), fanning ops out to every
-  connected client, horizontally scalable via Redis pub/sub across
-  processes.
-- **Offline-first sync** — local edits queue in IndexedDB and reconcile
-  via CRDT causal ordering on reconnect (incremental `sync` when
-  possible, a full snapshot fallback otherwise), validated by a scenario
-  test driving concurrent offline edits across simulated clients.
-- **Durable persistence** ([`packages/database`](./packages/database)) —
-  the CRDT op log is persisted to Postgres with periodic snapshots and
-  tombstone compaction, bounding the operation table's row count
-  independent of total edit-history length.
+| Part | Role | Entry point |
+| --- | --- | --- |
+| [`apps/web`](apps/web/README.md) | Next.js pages, Quill editor, local RGA, IndexedDB state, WebSocket client | `src/app/page.tsx`, `src/app/doc/[slug]/page.tsx` |
+| [`apps/server`](apps/server/README.md) | HTTP and WebSocket endpoints, active rooms, coordination and persistence adapters | `src/index.ts`, `api/ws.ts` |
+| [`packages/crdt`](packages/crdt/README.md) | Operation model, merge behavior, and snapshot representation | `src/rga.ts` |
+| [`packages/protocol`](packages/protocol/README.md) | Zod schemas for client and server messages | `src/messages.ts` |
+| [`packages/database`](packages/database/README.md) | Prisma schema, migrations, and PostgreSQL client | `prisma/schema.prisma` |
+| [`packages/ui`](packages/ui/README.md) | Reusable UI primitive and class helper; not currently imported by web source | `src/components/button.tsx` |
 
-## Architecture
+The homepage generates an eight-character UUID prefix for a new route or opens a supplied slug. The route slug is the document ID. Navigating to a route does not reserve a document or establish ownership; a database `Document` row appears when an operation is persisted. There is no login or document access control in the current application. Sources: `apps/web/src/app/page.tsx`, `apps/server/src/persistence/PrismaPersistenceStore.ts`.
 
-```
-apps/
-  server/     WebSocket sync server (Express + ws, Redis, Prisma)
-  web/        Next.js editor client (Quill, IndexedDB)
-packages/
-  crdt/       the sequence CRDT itself — no I/O, isomorphic
-  protocol/   zod-validated WS message schemas shared by server + client
-  database/   Prisma schema/client (Postgres)
-```
+## Local development
 
+Use a Node installation capable of running the declared workspace dependencies; the container build uses Node 22. The root `package.json` declares pnpm 9.15.9. Docker Compose supplies local PostgreSQL 16 and Redis 7. The applications run separately. From the repository root:
 
-## Getting started
-
-### Prerequisites
-
-Node 20+, npm, and Docker (for local Postgres + Redis).
-
-### Setup
-
-```bash
-npm install
-
-# Postgres + Redis (docker-compose.yml)
+```sh
+pnpm install
 docker compose up -d
-
-# apply the schema
-cp .env.example .env
-npm run db:migrate
 ```
 
-### Running the app
+Supply `DATABASE_URL` and `REDIS_URL` from `.env.example` to the **server process**, generate the Prisma client, apply the checked-in migrations, and build the shared packages before starting development servers:
 
-In two separate terminals, with the env vars from `.env.example`
-exported (or passed inline):
-
-```bash
-npm run dev --workspace=apps/server
+```sh
+pnpm --filter @ysync/database db:generate
+pnpm --filter @ysync/database db:deploy
+pnpm --filter @ysync/crdt build
+pnpm --filter @ysync/database build
+pnpm --filter @ysync/protocol build
+pnpm --filter @ysync/server dev
 ```
 
-```bash
-npm run dev --workspace=apps/web
-```
+In another terminal, start `pnpm --filter @ysync/web dev`, then open the same `/doc/<slug>` in two browser sessions. The server defaults to port 8080; the web client defaults to `ws://localhost:8080`. Prisma CLI configuration reads the root `.env`, but the server entry point does **not** load it; export or inject the variables into the process. Details and other deployment entry points are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-Open two browser tabs at the same `/doc/<slug>` on
-[localhost:3000](http://localhost:3000/) — edits and presence sync live.
-A "simulate offline" toggle in the editor lets you exercise the offline
-reconnect path without actually disconnecting your network.
+## Documentation and verification
 
-### Testing
+- [SYSTEM.md](SYSTEM.md) is the canonical reference for data semantics, protocol, distributed coordination, guarantees, and failure modes.
+- [DEPLOYMENT.md](DEPLOYMENT.md) covers runtime topology, configuration, migrations, operational checks, and troubleshooting.
+- [apps/web/README.md](apps/web/README.md) covers frontend lifecycle, local state, synchronization, and development.
+- [apps/server/README.md](apps/server/README.md) covers server composition, WebSocket lifecycle, adapters, room management, and local testing.
+- Package references: [CRDT](packages/crdt/README.md), [protocol](packages/protocol/README.md), [database](packages/database/README.md), and [UI](packages/ui/README.md).
 
-```bash
-npm test
-```
-
-Runs every workspace's test suite. Integration tests that need a real
-Redis/Postgres (`*.integration.test.ts`) skip gracefully — not fail — if
-`REDIS_URL`/`DATABASE_URL` aren't reachable, so `npm test` works without
-Docker running; bring the compose stack up first to run the full set.
-
-### Benchmarks
-
-Not part of `npm test` — reports, not pass/fail gates (a regression from
-the recorded baseline is a signal to investigate, not a CI failure):
-
-```bash
-npm run benchmark:storage -w apps/server   # op-log growth bound (docs/changes/phase-4-persistence.md)
-npm run benchmark:latency -w apps/server   # WS fan-out propagation latency (docs/changes/phase-7-load-latency.md)
-```
-
-## Author
-
-[Kartikey Bhatnagar](https://github.com/kartikey2004-git)
+`npm test` invokes workspace test scripts. The CRDT, protocol, and server suites can run independently; Redis/PostgreSQL integration tests skip when their services are unreachable. The current web Vitest include pattern misses its existing test file, so the root command ends with “No test files found” in that workspace. See [test coverage and gaps](SYSTEM.md#test-evidence-and-gaps). The benchmark scripts under `apps/server/scripts` report measurements, not service-level guarantees.

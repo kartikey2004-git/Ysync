@@ -2,9 +2,8 @@
 #
 # Builds apps/server (the YSync realtime WS/HTTP server) and its three
 # in-repo workspace dependencies (packages/crdt, packages/protocol,
-# packages/database). apps/web is a separate Next.js app deployed to
-# Cloudflare via OpenNext (see apps/web/wrangler.jsonc) and is intentionally
-# excluded from this image — see deployments.md "Architecture overview".
+# packages/database). apps/web is a separate Next.js app and is intentionally
+# excluded from this server image.
 
 FROM node:22-alpine AS build
 WORKDIR /app

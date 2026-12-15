@@ -2,9 +2,10 @@ import { z } from "zod";
 import { opIdSchema, opSchema } from "./op.js";
 import { rgaSnapshotNodeSchema } from "./rgaSnapshot.js";
 
-// these upper bounds are hardening — generous well beyond any legitimate use case, just there to stop a malicious/broken client from sending arbitrarily large strings/batches (everything here gets broadcast to all clients and persisted to Postgres)
 const docId = z.string().min(1).max(200);
+
 const replicaId = z.string().min(1).max(200);
+
 const seq = z.number().int().nonnegative();
 
 const selectionSchema = z
@@ -14,7 +15,6 @@ const selectionSchema = z
   })
   .nullable();
 
-// these awareness fields are shared between the client's presence message and the server's presence-update broadcast
 const awarenessFields = {
   cursor: z.number().int().nonnegative().nullable().optional(),
   selection: selectionSchema.optional(),
@@ -22,7 +22,6 @@ const awarenessFields = {
   color: z.string().max(32).optional(),
 };
 
-// ---- client -> server ----
 
 export const joinMessageSchema = z.object({
   type: z.literal("join"),
@@ -61,7 +60,6 @@ export type PresenceMessage = z.infer<typeof presenceMessageSchema>;
 export type LeaveMessage = z.infer<typeof leaveMessageSchema>;
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 
-// ---- server -> client ----
 
 export const snapshotMessageSchema = z.object({
   type: z.literal("snapshot"),

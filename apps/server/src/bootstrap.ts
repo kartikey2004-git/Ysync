@@ -7,7 +7,12 @@ import { logger } from "./logger.js";
 import { resolveRequiredUrl } from "./config.js";
 
 export function createConfiguredServer(websocketPath?: string) {
-  const redisUrl = resolveRequiredUrl("REDIS_URL", process.env.REDIS_URL, "redis://localhost:6379");
+  const redisUrl = resolveRequiredUrl(
+    "REDIS_URL",
+    process.env.REDIS_URL,
+    "redis://localhost:6379",
+  );
+
   const databaseUrl = resolveRequiredUrl(
     "DATABASE_URL",
     process.env.DATABASE_URL,
@@ -17,8 +22,11 @@ export function createConfiguredServer(websocketPath?: string) {
   const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(",")
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0);
+
   if (!allowedOrigins || allowedOrigins.length === 0) {
-    logger.warn("ALLOWED_ORIGINS not set — WS origin checking is disabled, any origin can connect");
+    logger.warn(
+      "ALLOWED_ORIGINS not set — WS origin checking is disabled, any origin can connect",
+    );
   }
 
   logger.info("ysync server bootstrap starting", {

@@ -12,8 +12,6 @@ import {
   Zap,
 } from "lucide-react";
 
-// Decorative sync-path lines rendered behind the hero, an abstract stand-in
-// for edits travelling from a replica out to its peers.
 export type Path = { d: string; transform: string };
 
 export const PATHS: Path[] = [
@@ -30,7 +28,7 @@ export const faqs: Faq[] = [
   {
     question: "Do I need an account to start?",
     answer:
-      "No signup. Click \"Start a new document\" and you're in a live, shareable document immediately.",
+      'No signup. Click "Start a new document" and you\'re in a live, shareable document immediately.',
   },
   {
     question: "What happens if I lose my connection?",
@@ -193,21 +191,24 @@ export const workflowsteps: workflowStep[] = [
   },
   {
     title: "Share the link",
-    description: "Anyone with the id joins the same document and starts typing immediately.",
+    description:
+      "Anyone with the id joins the same document and starts typing immediately.",
     icon: Share2,
     border: "border-zinc-300",
     bg: "from-zinc-50 to-zinc-100",
   },
   {
     title: "Edit at the same time",
-    description: "See who's there, watch cursors move, and keep writing together.",
+    description:
+      "See who's there, watch cursors move, and keep writing together.",
     icon: Users,
     border: "border-stone-300",
     bg: "from-stone-50 to-stone-100",
   },
   {
     title: "Go offline anytime",
-    description: "Keep typing with no connection, edits merge automatically when you're back.",
+    description:
+      "Keep typing with no connection, edits merge automatically when you're back.",
     icon: History,
     border: "border-slate-300",
     bg: "from-slate-50 to-slate-100",

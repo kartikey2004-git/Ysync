@@ -1,17 +1,14 @@
-"use client"
+"use client";
 
 export function GroundworkFooter() {
   return (
     <footer className="relative overflow-hidden bg-[#0a0a0a] text-white -mb-20">
-
       <div className="relative grid grid-cols-1 md:grid-cols-2">
-    
         <div className="px-8 py-14 md:px-12">
           <div className="flex items-center gap-2">
-            
             <span className="text-lg font-semibold">YSync</span>
           </div>
-          
+
           <h3 className="mt-8 max-w-md text-2xl font-semibold leading-snug text-white">
             Real-time collaborative editing, built on a real CRDT.
           </h3>
@@ -26,7 +23,9 @@ export function GroundworkFooter() {
       <div className="relative flex flex-col items-start justify-between gap-3 px-8 py-6 md:flex-row md:items-center md:px-12">
         <span />
         <div className="flex flex-wrap items-center gap-6 text-xs uppercase tracking-[0.08em] text-white/40">
-          <span className="text-white/70">© 2026 CollabX. All rights reserved.</span>
+          <span className="text-white/70">
+            © 2026 CollabX. All rights reserved.
+          </span>
           <a href="#" className="hover:text-white">
             Privacy Policy
           </a>

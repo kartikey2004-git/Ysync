@@ -14,10 +14,10 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "YSync",
-  description: "Real-time collaborative text editing on a custom sequence CRDT.",
+  description:
+    "Real-time collaborative text editing on a custom sequence CRDT.",
 };
 
-// every route renders inside this shell — just fonts and the <html>/<body> wrapper, no app state here
 export default function RootLayout({
   children,
 }: Readonly<{

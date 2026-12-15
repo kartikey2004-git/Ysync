@@ -1,8 +1,6 @@
 import { Redis } from "ioredis";
 import type { PubSubBus } from "./PubSubBus.js";
 import { logger, errorMeta } from "../logger.js";
-
-// Real Redis-backed PubSubBus. In ioredis, once a connection has called SUBSCRIBE it can only handle subscriber commands — that's why publish and subscribe each need their own connection.
 export class RedisPubSubBus implements PubSubBus {
   private readonly publisher: Redis;
   private readonly subscriber: Redis;
@@ -10,43 +8,86 @@ export class RedisPubSubBus implements PubSubBus {
 
   constructor(redisUrl: string) {
     this.publisher = new Redis(redisUrl);
+
     this.subscriber = new Redis(redisUrl);
 
-    this.publisher.on("connect", () => logger.info("Redis pubsub publisher connected"));
-    this.publisher.on("reconnecting", () => logger.warn("Redis pubsub publisher reconnecting"));
-    this.publisher.on("end", () => logger.warn("Redis pubsub publisher connection ended"));
-    this.publisher.on("error", (err) => logger.error("Redis pubsub publisher connection error", { error: errorMeta(err) }));
+    this.publisher.on("connect", () =>
+      logger.info("Redis pubsub publisher connected"),
+    );
 
-    this.subscriber.on("connect", () => logger.info("Redis pubsub subscriber connected"));
-    this.subscriber.on("reconnecting", () => logger.warn("Redis pubsub subscriber reconnecting"));
-    this.subscriber.on("end", () => logger.warn("Redis pubsub subscriber connection ended"));
-    this.subscriber.on("error", (err) => logger.error("Redis pubsub subscriber connection error", { error: errorMeta(err) }));
+    this.publisher.on("reconnecting", () =>
+      logger.warn("Redis pubsub publisher reconnecting"),
+    );
+
+    this.publisher.on("end", () =>
+      logger.warn("Redis pubsub publisher connection ended"),
+    );
+
+    this.publisher.on("error", (err) =>
+      logger.error("Redis pubsub publisher connection error", {
+        error: errorMeta(err),
+      }),
+    );
+
+    this.subscriber.on("connect", () =>
+      logger.info("Redis pubsub subscriber connected"),
+    );
+
+    this.subscriber.on("reconnecting", () =>
+      logger.warn("Redis pubsub subscriber reconnecting"),
+    );
+
+    this.subscriber.on("end", () =>
+      logger.warn("Redis pubsub subscriber connection ended"),
+    );
+
+    this.subscriber.on("error", (err) =>
+      logger.error("Redis pubsub subscriber connection error", {
+        error: errorMeta(err),
+      }),
+    );
 
     this.subscriber.on("message", (channel: string, message: string) => {
-      logger.debug("pub/sub message received", { channel, messageBytes: message.length });
+      logger.debug("pub/sub message received", {
+        channel,
+        messageBytes: message.length,
+      });
+
       this.handlers.get(channel)?.(message);
     });
   }
 
   async publish(channel: string, message: string): Promise<void> {
     await this.publisher.publish(channel, message);
-    logger.debug("pub/sub message published", { channel, messageBytes: message.length });
+
+    logger.debug("pub/sub message published", {
+      channel,
+      messageBytes: message.length,
+    });
   }
 
-  async subscribe(channel: string, handler: (message: string) => void): Promise<void> {
+  async subscribe(
+    channel: string,
+    handler: (message: string) => void,
+  ): Promise<void> {
     this.handlers.set(channel, handler);
+
     await this.subscriber.subscribe(channel);
+
     logger.info("pub/sub subscription created", { channel });
   }
 
   async unsubscribe(channel: string): Promise<void> {
     this.handlers.delete(channel);
+
     await this.subscriber.unsubscribe(channel);
+
     logger.info("pub/sub subscription removed", { channel });
   }
 
   async close(): Promise<void> {
     this.handlers.clear();
+
     await Promise.all([this.publisher.quit(), this.subscriber.quit()]);
   }
 }

@@ -13,8 +13,7 @@ export default function GroundworkQuote() {
                 linear-gradient(to right, white 1px, transparent 1px),
                 linear-gradient(to bottom, white 1px, transparent 1px)
               `,
-              backgroundSize:
-                "clamp(32px, 5vw, 56px) clamp(32px, 5vw, 56px)",
+              backgroundSize: "clamp(32px, 5vw, 56px) clamp(32px, 5vw, 56px)",
             }}
           />
 
@@ -39,8 +38,8 @@ export default function GroundworkQuote() {
                   Most collaborative editors either lock the document while
                   someone else edits, or quietly drop your changes when you
                   reconnect. YSync does neither, it's built on a real CRDT
-                  verified against thousands of simulated offline and
-                  concurrent edits.
+                  verified against thousands of simulated offline and concurrent
+                  edits.
                 </p>
               </div>
 

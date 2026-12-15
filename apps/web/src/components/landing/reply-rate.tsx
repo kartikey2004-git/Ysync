@@ -121,14 +121,12 @@ function ConvergenceNote() {
       />
 
       <div className="relative z-10 p-6 sm:p-8 md:p-10">
-        <div className="text-4xl leading-none text-zinc-900 sm:text-5xl">
-          “
-        </div>
+        <div className="text-4xl leading-none text-zinc-900 sm:text-5xl">“</div>
 
         <p className="mt-3 text-sm leading-6 text-zinc-700 sm:text-base sm:leading-7 md:text-lg">
           No merge dialogs, no &ldquo;keep mine or theirs.&rdquo; Concurrent
-          edits from every collaborator converge automatically, even after
-          long offline stretches.
+          edits from every collaborator converge automatically, even after long
+          offline stretches.
         </p>
 
         <div className="mt-8 flex items-center gap-3 sm:mt-10">

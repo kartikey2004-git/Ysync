@@ -1,13 +1,20 @@
 import { afterEach, describe, expect, test } from "vitest";
 import type { WebSocket } from "ws";
 import { RoomManager } from "../src/roomManager.js";
-import { InMemoryBroker, InMemoryPubSubBus } from "../src/pubsub/InMemoryPubSubBus.js";
+import {
+  InMemoryBroker,
+  InMemoryPubSubBus,
+} from "../src/pubsub/InMemoryPubSubBus.js";
 import { InMemoryPresenceStore } from "../src/presence/InMemoryPresenceStore.js";
-import { InMemorySeqAllocator, InMemorySeqCounter } from "../src/seq/InMemorySeqAllocator.js";
+import {
+  InMemorySeqAllocator,
+  InMemorySeqCounter,
+} from "../src/seq/InMemorySeqAllocator.js";
 import { InMemoryPersistenceStore } from "../src/persistence/InMemoryPersistenceStore.js";
 
 function fakeSocket() {
   const sent: string[] = [];
+
   const fake = {
     readyState: 1,
     OPEN: 1,
@@ -15,20 +22,20 @@ function fakeSocket() {
       sent.push(data);
     },
   };
+
   return { socket: fake as unknown as WebSocket, sent };
 }
 
 function messageTypes(sent: string[]): string[] {
   return sent.map((raw) => (JSON.parse(raw) as { type: string }).type);
 }
-
-// Two separate RoomManagers share one in-memory "Redis" (broker, presence store, seq
-// counter) — simulating two server processes behind the same real Redis, so
-// multi-instance fan-out gets tested without running a live Redis in the default test run.
 function createTestManagers() {
   const broker = new InMemoryBroker();
+
   const presenceStore = new InMemoryPresenceStore();
+
   const seqCounter = new InMemorySeqCounter();
+
   const persistenceStore = new InMemoryPersistenceStore();
 
   const managerA = new RoomManager({
@@ -39,6 +46,7 @@ function createTestManagers() {
     sweepIntervalMs: 60_000,
     idleTimeoutMs: 60_000,
   });
+
   const managerB = new RoomManager({
     pubSubBus: new InMemoryPubSubBus(broker),
     presenceStore,
@@ -65,47 +73,70 @@ describe("RoomManager multi-instance fan-out", () => {
   test("an op applied on instance A is visible on instance B", async () => {
     const { managerA, managerB } = createTestManagers();
     managersToClose.push(managerA, managerB);
+
     const alice = fakeSocket();
+
     const bob = fakeSocket();
 
     await managerA.join("doc-1", "alice", alice.socket);
+
     await managerB.join("doc-1", "bob", bob.socket);
 
     await managerA.applyClientOp("doc-1", "alice", [
-      { type: "insert", id: { counter: 1, replicaId: "alice" }, originId: null, value: "h" },
+      {
+        type: "insert",
+        id: { counter: 1, replicaId: "alice" },
+        originId: null,
+        value: "h",
+      },
     ]);
+
     await settle();
 
     const roomA = await managerA.getOrCreateRoom("doc-1");
+
     const roomB = await managerB.getOrCreateRoom("doc-1");
     expect(roomA.snapshot()).toEqual(roomB.snapshot());
     expect(roomB.snapshot()[0]?.value).toBe("h");
-
-    // alice (the sender) gets an ack, her own op never comes back as a broadcast
     expect(messageTypes(alice.sent)).toContain("ack");
     expect(messageTypes(alice.sent)).not.toContain("broadcast-op");
-    // bob is on the other instance, so this only reaches him via fan-out
     expect(messageTypes(bob.sent)).toContain("broadcast-op");
   });
 
   test("concurrent ops from both instances converge to the same document", async () => {
     const { managerA, managerB } = createTestManagers();
     managersToClose.push(managerA, managerB);
+
     const alice = fakeSocket();
+
     const bob = fakeSocket();
 
     await managerA.join("doc-1", "alice", alice.socket);
+
     await managerB.join("doc-1", "bob", bob.socket);
 
     await managerA.applyClientOp("doc-1", "alice", [
-      { type: "insert", id: { counter: 1, replicaId: "alice" }, originId: null, value: "a" },
+      {
+        type: "insert",
+        id: { counter: 1, replicaId: "alice" },
+        originId: null,
+        value: "a",
+      },
     ]);
+
     await managerB.applyClientOp("doc-1", "bob", [
-      { type: "insert", id: { counter: 1, replicaId: "bob" }, originId: null, value: "b" },
+      {
+        type: "insert",
+        id: { counter: 1, replicaId: "bob" },
+        originId: null,
+        value: "b",
+      },
     ]);
+
     await settle();
 
     const roomA = await managerA.getOrCreateRoom("doc-1");
+
     const roomB = await managerB.getOrCreateRoom("doc-1");
     expect(roomA.snapshot()).toEqual(roomB.snapshot());
     expect(roomA.snapshot()).toHaveLength(2);
@@ -114,13 +145,20 @@ describe("RoomManager multi-instance fan-out", () => {
   test("presence updates fan out across instances and expire via sweep", async () => {
     const { managerA, managerB } = createTestManagers();
     managersToClose.push(managerA, managerB);
+
     const alice = fakeSocket();
+
     const bob = fakeSocket();
 
     await managerA.join("doc-1", "alice", alice.socket);
+
     await managerB.join("doc-1", "bob", bob.socket);
 
-    await managerA.updatePresence("doc-1", "alice", { cursor: 3, name: "Alice" });
+    await managerA.updatePresence("doc-1", "alice", {
+      cursor: 3,
+      name: "Alice",
+    });
+
     await settle();
 
     expect(messageTypes(bob.sent)).toContain("presence-update");
@@ -129,6 +167,7 @@ describe("RoomManager multi-instance fan-out", () => {
     ]);
 
     await managerA.removePresence("doc-1", "alice");
+
     await settle();
 
     expect(messageTypes(bob.sent)).toContain("presence-leave");

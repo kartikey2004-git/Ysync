@@ -63,14 +63,9 @@ function FeatureCell({ feature }: { feature: Feature }) {
 
   return (
     <div className="relative min-h-[130px] p-5 sm:min-h-[140px] sm:p-6 lg:p-5">
-      <Icon
-        className="mb-3 h-4 w-4 text-zinc-400"
-        strokeWidth={1.5}
-      />
+      <Icon className="mb-3 h-4 w-4 text-zinc-400" strokeWidth={1.5} />
 
-      <h3 className="text-base tracking-tight text-white">
-        {feature.title}
-      </h3>
+      <h3 className="text-base tracking-tight text-white">{feature.title}</h3>
 
       <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
         {feature.description}
@@ -230,13 +225,7 @@ function StackIllustration() {
   );
 }
 
-function StackLayer({
-  cy,
-  opacity,
-}: {
-  cy: number;
-  opacity: number;
-}) {
+function StackLayer({ cy, opacity }: { cy: number; opacity: number }) {
   return (
     <g opacity={opacity}>
       <path

@@ -11,7 +11,7 @@ html {
 }
 
 :root {
-  /* Colors — DESIGN.md ladder */
+
   --ink: #171717;
   --ink-soft: #2b2b2b;
   --graphite: #4a4a4a;
@@ -31,7 +31,7 @@ html {
   --background: var(--canvas);
   --foreground: var(--ink);
 
-  /* Spacing — 8px base */
+
   --space-xxs: 4px;
   --space-xs: 8px;
   --space-sm: 12px;
@@ -42,7 +42,7 @@ html {
   --space-section: 64px;
   --space-section-lg: 96px;
 
-  /* Radius */
+
   --radius-none: 0px;
   --radius-xs: 4px;
   --radius-sm: 6px;
@@ -50,7 +50,7 @@ html {
   --radius-lg: 16px;
   --radius-full: 9999px;
 
-  /* Typography */
+
   --font-body: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
 
@@ -94,8 +94,7 @@ html {
   --radius: var(--radius-md);
 }
 
-/* Doc editor — Quill's "snow" theme re-skinned to match the site's flat,
-   square, black/white system instead of its default rounded blue chrome. */
+
 .editor .ql-toolbar.ql-snow {
   display: flex;
   flex-wrap: wrap;
@@ -166,8 +165,7 @@ html {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
-/* Live cursors (quill-cursors) — square corners + brand type instead of the
-   library's default rounded pill flag. */
+
 .editor .ql-cursor .ql-cursor-flag {
   border-radius: 0;
   padding: 3px 7px 4px;

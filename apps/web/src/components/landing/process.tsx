@@ -26,16 +26,16 @@ export default function ProcessSection() {
         </div>
 
         <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-10">
-        <div className="grid w-full grid-cols-1 border-l border-t border-black/10 sm:grid-cols-2 lg:grid-cols-6">
-          {steps.map((step, index) => (
-            <BentoCard
-              key={step.id}
-              step={step}
-              className={SPANS[index] ?? ""}
-              featured={false}
-            />
-          ))}
-        </div>
+          <div className="grid w-full grid-cols-1 border-l border-t border-black/10 sm:grid-cols-2 lg:grid-cols-6">
+            {steps.map((step, index) => (
+              <BentoCard
+                key={step.id}
+                step={step}
+                className={SPANS[index] ?? ""}
+                featured={false}
+              />
+            ))}
+          </div>
         </div>
       </div>
     </section>
@@ -76,7 +76,9 @@ function BentoCard({
       <div className="relative flex items-center justify-between">
         <div
           className={`flex h-11 w-11 items-center justify-center border ${
-            featured ? "border-white/15 bg-white/[0.06]" : "border-black/10 bg-black/[0.03]"
+            featured
+              ? "border-white/15 bg-white/[0.06]"
+              : "border-black/10 bg-black/[0.03]"
           }`}
         >
           <Icon className="h-5 w-5" strokeWidth={1.5} />
